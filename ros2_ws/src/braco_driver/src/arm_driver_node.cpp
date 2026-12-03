@@ -37,7 +37,7 @@ constexpr const char * INACTIVE =
   " refused: arm_driver inactive (ros2 lifecycle set /arm_driver activate)";
 constexpr const char * LATCHED = " refused: STOP latched (make resume, or call arm/release_stop)";
 
-// True when every angle of a motion command is a finite number (#142). The library refuses NaN
+// True when every angle of a motion command is a finite number. The library refuses NaN
 // and inf too, but only on the serial thread, after the command has fed the watchdog and the lease
 bool anglesAreFinite(const braco_interfaces::msg::ArmCommand & msg)
 {
@@ -338,7 +338,7 @@ void ArmDriver::latchStop(const std::string & source)
   bool was_stopped = false;
   std::string dropped;
   {
-    // Under the lock, like releaseStop: the serial thread latches too (feedback loss, ADR-0007),
+    // Under the lock, like releaseStop: the serial thread latches too (feedback loss),
     // so a release cannot clear a latch that came in between its check and its clear
     std::lock_guard<std::mutex> lock(state_mutex_);
     was_stopped = stopped_.exchange(true);
@@ -366,7 +366,7 @@ void ArmDriver::latchStop(const std::string & source)
   }
 }
 
-// Check and clear under state_mutex_: the serial thread may latch a STOP at any time (ADR-0007).
+// Check and clear under state_mutex_: the serial thread may latch a STOP at any time.
 void ArmDriver::releaseStop(bool & success, std::string & message)
 {
   success = true;
@@ -717,7 +717,7 @@ void ArmDriver::publishAngles()
 void ArmDriver::publishTemps()
 {
   std::optional<mycobot::ServoTemps> temps;
-  if (link_ok_) {   // else invalid at once: the arm did not answer the last read (ADR-0007)
+  if (link_ok_) {   // else invalid at once: the arm did not answer the last read
     std::lock_guard<std::mutex> lock(serial_mutex_);
     temps = mc_->getTemps();
     link_ok_ = temps.has_value();

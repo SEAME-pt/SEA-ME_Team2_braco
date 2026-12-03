@@ -189,8 +189,8 @@ private:
   void publishTemps();
   void publishVoltages();
   void checkWatchdog();
-  // No valid angles for feedback_timeout_s: the serial link is taken as lost and a STOP latches
-  // (ADR-0007). Runs on every pass of the serial loop, also after a serial error
+  // No valid angles for feedback_timeout_s: the serial link is taken as lost and a STOP latches.
+  // Runs on every pass of the serial loop, also after a serial error
   void checkFeedback();
 
   std::unique_ptr<mycobot::MyCobot280> mc_;
@@ -223,7 +223,7 @@ private:
   // Serial thread only: false after two angle reads in a row or one temperature/voltage read the
   // arm did not answer, true again with valid angles. While false, temperatures and voltages are
   // published invalid without a read: on a dead link each read waits ~2 s for its timeout, which
-  // would delay the feedback check (ADR-0007). One missed angle reply is normal: it keeps reading
+  // would delay the feedback check. One missed angle reply is normal: it keeps reading
   bool link_ok_ = true;
   int angle_misses_ = 0;   // angle reads in a row without a valid reply
   int gripper_speed_ = 50;

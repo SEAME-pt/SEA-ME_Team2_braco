@@ -799,7 +799,7 @@ TEST_F(ArmDriverTest, GripperReleaseAndLed)
 
 TEST_F(ArmDriverTest, LostPortFailsTheServiceAndKeepsRunning)
 {
-  // Without the feedback latch (ADR-0007), so power_on reaches the dead port
+  // Without the feedback latch, so power_on reaches the dead port
   start({rclcpp::Parameter("feedback_timeout_s", 0.0)});
   ASSERT_TRUE(
     waitUntil(
@@ -815,7 +815,7 @@ TEST_F(ArmDriverTest, LostPortFailsTheServiceAndKeepsRunning)
   EXPECT_EQ(r->message.rfind("power on failed: ", 0), 0u) << r->message;
 }
 
-// ---- Fault injection (#142): bad data and serial loss -----------------------------
+// ---- Fault injection: bad data and serial loss ------------------------------------
 
 TEST_F(ArmDriverTest, NonFiniteAnglesAreDroppedAndDoNotFeedTheWatchdog)
 {
@@ -942,7 +942,7 @@ TEST_F(ArmDriverTest, SerialLossDuringAMoveStopsFeedbackAndStopStillLatches)
   EXPECT_FALSE(t->success);
 }
 
-// ---- Feedback loss latches a STOP (#142, ADR-0007) ------------------------------------
+// ---- Feedback loss latches a STOP -------------------------------------------------
 
 TEST_F(ArmDriverTest, FeedbackLossLatchesAStopUntilTheLinkIsBackAndAPersonReleases)
 {
