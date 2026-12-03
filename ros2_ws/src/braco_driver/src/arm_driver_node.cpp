@@ -693,11 +693,12 @@ void ArmDriver::publishAngles()
     RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "no valid angle feedback");
     return;
   }
-  bool recovered = false;
+  bool recovered;   // valid angles again after a feedback loss
   {
     std::lock_guard<std::mutex> lock(state_mutex_);
     last_feedback_ = std::chrono::steady_clock::now();
-    recovered = std::exchange(feedback_lost_, false);
+    recovered = feedback_lost_;
+    feedback_lost_ = false;
     // The latch's stop may have gone into a dead link: send it again now that the arm answers
     if (recovered) {stop_requested_ = true;}
   }
