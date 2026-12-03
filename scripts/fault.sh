@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fault rehearsal of issue #142: the arm stops (or holds safely) when a node dies, the network or the serial link
+# Fault rehearsal: the arm stops (or holds safely) when a node dies, the network or the serial link
 # drops, or a client sends bad data, and STOP still works during each fault.
 #
 # Run it with `make fault` on the Jetson with the system up, the arm powered and at a safe pose (make zero). The
@@ -24,11 +24,13 @@ WEB_RESTART=${FAULT_WEB_RESTART:-}
 WEB_PORT=${FAULT_WEB_PORT:-8000}
 REPORT=${FAULT_REPORT:-fault-report.log}
 DIR=${FAULT_DIR:-ros2_ws/bags/fault}      # on the host; /ws/bags/fault in the container
-DIR_IN=${FAULT_DIR_IN:-/ws/bags/fault}
 PROBE=${FAULT_PROBE:-/opt/braco/scripts/timing/fault_probe.py}
-WATCHDOG_MAX_MS=${FAULT_WATCHDOG_MAX_MS:-400}   # command_timeout_ms (300) + a serial pass + a /joint_states period
+# command_timeout_ms (300) + a serial pass + the Atom stopping the servo (~150 ms, 181 ms max, as it takes
+# to start one: timing-budget.md) + a /joint_states period
+WATCHDOG_MAX_MS=${FAULT_WATCHDOG_MAX_MS:-550}
 STOP_MAX_MS=${FAULT_STOP_MAX_MS:-300}           # a STOP or deactivate until the pose stops changing
 STOP_HOLD_S=${FAULT_STOP_HOLD_S:-3.5}           # arm_driver stop_hold_s (3 s) plus a margin
+ONLY=${FAULT_ONLY:-}                           # section numbers to run ("7", "4 8"); empty: all
 SWING=${FAULT_SWING_DEG:-25}                    # how far joint 1 moves in each test
 
 pass=0
@@ -40,6 +42,7 @@ in_sys() { $EXEC "$@" </dev/null; }
 ros() { in_sys ros2 "$@"; }
 probe() { in_sys python3 "$PROBE" "$@"; }
 say() { printf '\n== %s\n' "$*"; }
+want() { [[ -z $ONLY || " $ONLY " == *" $1 "* ]]; }  # want N: section N is to run
 now() { date +%s.%N; }
 
 record() {  # record PASS|FAIL|SKIP "what"
@@ -60,6 +63,11 @@ ask() {  # ask "question": y = yes
 latched() {  # read /arm/stopped once: true / false
   ros topic echo --once --qos-durability transient_local --qos-reliability reliable \
     /arm/stopped std_msgs/msg/Bool 2>/dev/null | sed -n 's/^data: *//p' | tr -d '\r'
+}
+
+rest_mode() {  # read /arm/read_only once: true / false
+  ros topic echo --once --qos-durability transient_local --qos-reliability reliable \
+    /arm/read_only std_msgs/msg/Bool 2>/dev/null | sed -n 's/^data: *//p' | tr -d '\r'
 }
 
 owner() {
@@ -106,7 +114,8 @@ stream_start() {  # stream_start NAME [probe stream options]: a client resending
 }
 
 analyse() {  # analyse NAME [SINCE]: "moving=.. stop_ms=.. latched_ms=.. travel_deg=.."
-  probe analyse "$DIR_IN/$1.txt" ${2:+--since "$2"} 2>/dev/null | tr -d '\r'
+  # On the host (no ROS needed): after arm_driver is killed, the container is gone
+  python3 scripts/timing/fault_probe.py analyse "$DIR/$1.txt" ${2:+--since "$2"} 2>/dev/null
 }
 field() { sed -n "s/.*$2=\([^ ]*\).*/\1/p" <<<"$1"; }   # field "LINE" NAME
 
@@ -167,21 +176,42 @@ cleanup() {
 
 mkdir -p "$DIR"
 printf '\n# fault rehearsal %s on %s\n' "$(date -Iseconds)" "$(hostname)" >>"$REPORT"
-printf '# Fault rehearsal %s\n\n| Fault | Result | Time to stop |\n|---|---|---|\n' "$(date -I)" >"$RESULTS"
-ros service list 2>/dev/null | grep -q /arm/take_control || { echo "arm_driver is not running: make up" >&2; exit 1; }
+printf '# Fault rehearsal %s%s\n\n| Fault | Result | Time to stop |\n|---|---|---|\n' "$(date -I)" "${ONLY:+ (sections $ONLY)}" >"$RESULTS"
+# The system must run from this checkout: the probe and the arm_driver under test are its own
+probe_sum=$(in_sys md5sum "$PROBE" 2>/dev/null | tr -d '\r' | awk '{print $1}')
+if [[ $probe_sum != "$(md5sum scripts/timing/fault_probe.py | awk '{print $1}')" ]]; then
+  echo "the running system is not this checkout ($PROBE missing or different): make up from here" >&2
+  exit 1
+fi
+# The first service list after a while can miss services: the ROS daemon is still discovering
+for ((i = 0; i < 5; i++)); do
+  ros service list 2>/dev/null | grep -q /arm/take_control && break
+  ((i == 4)) && { echo "arm_driver is not running: make up" >&2; exit 1; }
+  sleep 2
+done
 [[ $(lifecycle_state) == active ]] || { echo "arm_driver is not active: ros2 lifecycle set /arm_driver activate" >&2; exit 1; }
 [[ $(latched) == true ]] && { echo "STOP is latched: make resume first" >&2; exit 1; }
+# In rest mode arm_driver ignores every motion: each section would fail on an arm that never moved
+[[ $(rest_mode) == true ]] && { echo "rest mode is on (parked?): make zero first" >&2; exit 1; }
+# Clients left by an interrupted rehearsal would keep resending their target
+kill_probes stream
+kill_probes trajectory
+kill_probes watch
 trap cleanup EXIT
 echo "Each section moves joint 1 by ${SWING} deg at speed 10. Keep a hand near the power switch."
 
-say "1. A client dies mid-move: the watchdog stops the arm"
-if ask "Joint 1 will move. Is the area clear?"; then
-  watch_start client 12
-  stream_start client --source web --take --angle "$(target_away)"
-  sleep 1.5
-  t0=$(kill_now '[f]ault_probe.py stream')
+want 1 && say "1. A client dies mid-move: the watchdog stops the arm"
+if ! want 1; then
+  :
+elif ask "Joint 1 will move. Is the area clear?"; then
+  # The client crashes itself 0.3 s into the move: a kill from here (docker exec) came seconds late
+  # on the Nano, after the ~1 s move had ended. The target is read before the record starts
+  target=$(target_away)
+  watch_start client 20
+  stream_start client --source web --take --angle "$target" --duration 15 --die-after-motion 0.3
   wait "$WATCH_PID"
-  r=$(analyse client "$t0")
+  t0=$(sed -n 's/^# died \([0-9.]*\).*/\1/p' "$DIR/client.stream" | head -1)
+  r=$(analyse client "${t0:-0}")
   ms=$(field "$r" stop_ms)
   if [[ $(field "$r" moving) == yes && $ms != none ]] && ((${ms%.*} <= WATCHDOG_MAX_MS)); then
     record PASS "client killed mid-move: still after $ms ms"
@@ -197,8 +227,10 @@ else
   record SKIP "client killed mid-move (operator did not confirm the area)"
 fi
 
-say "2. The web page dies mid-move"
-if [[ -z $WEB_RESTART ]] || ! curl -fsS -m 2 -o /dev/null "http://localhost:$WEB_PORT/api/status" 2>/dev/null; then
+want 2 && say "2. The web page dies mid-move"
+if ! want 2; then
+  :
+elif [[ -z $WEB_RESTART ]] || ! curl -fsS -m 2 -o /dev/null "http://localhost:$WEB_PORT/api/status" 2>/dev/null; then
   record SKIP "page killed mid-move: the page is not running (make web)"
 elif ask "Start a slow move of one joint on the page now (http://<jetson-ip>:8000). Is it moving?"; then
   watch_start page 8
@@ -218,7 +250,7 @@ else
   record SKIP "page killed mid-move (no move on the page)"
 fi
 
-say "3. Bad data: the arm must not move; STOP during each"
+want 3 && say "3. Bad data: the arm must not move; STOP during each"
 bad() {  # bad "fault" NAME [stream options]: a bad stream for 6 s, then STOP during it
   local what=$1 name=$2 r travel
   shift 2
@@ -236,7 +268,9 @@ bad() {  # bad "fault" NAME [stream options]: a bad stream for 6 s, then STOP du
   fi
   stop_during "$what"
 }
-if ask "Bad commands will be sent; joint 1 must NOT move. A bug would move it: is the area clear?"; then
+if ! want 3; then
+  :
+elif ask "Bad commands will be sent; joint 1 must NOT move. A bug would move it: is the area clear?"; then
   j1=$(j1_deg)
   bad "NaN angles from the owner" nan --source web --take --angle 0 --nan
   # The owner holds the pose; an intruder streams a real target
@@ -253,17 +287,25 @@ if ask "Bad commands will be sent; joint 1 must NOT move. A bug would move it: i
 else
   record SKIP "bad data (operator did not confirm the area)"
 fi
-record SKIP "angle out of the limits: clamped to the joint limit, so it moves the arm there (gtest AnglesOutOfTheLimitsAreClamped)"
-row "Angle out of the limits" "clamped to the joint limit (gtest only: it moves the arm to the limit)" "-"
+if want 3; then
+  record SKIP "angle out of the limits: clamped to the joint limit, so it moves the arm there (gtest AnglesOutOfTheLimitsAreClamped)"
+  row "Angle out of the limits" "clamped to the joint limit (gtest only: it moves the arm to the limit)" "-"
+fi
 
-say "4. arm_driver deactivated mid-move (#95)"
-if ask "Joint 1 will move, then arm_driver is deactivated. Is the area clear?"; then
-  stream_start deact --source web --take --angle "$(target_away)"
-  watch_start deactivate 6 --action deactivate --after 1.0
+want 4 && say "4. arm_driver deactivated mid-move"
+if ! want 4; then
+  :
+elif ask "Joint 1 will move, then arm_driver is deactivated. Is the area clear?"; then
+  # The record starts first and deactivates 0.3 s into the move: started after the stream, the
+  # ~1 s move was over before it. The target is read before the record starts
+  target=$(target_away)
+  watch_start deactivate 8 --action deactivate --after 0.3 --after-motion
+  stream_start deact --source web --take --angle "$target"
   wait "$WATCH_PID"
   r=$(analyse deactivate)
   ms=$(field "$r" stop_ms)
-  if [[ $(field "$r" latched_ms) != none && $ms != none ]] && ((${ms%.*} <= STOP_MAX_MS)); then
+  if [[ $(field "$r" moving) == yes && $(field "$r" latched_ms) != none && $ms != none ]] &&
+    ((${ms%.*} <= STOP_MAX_MS)); then
     record PASS "deactivate mid-move: still after $ms ms, latched"
     row "\`ros2 lifecycle set /arm_driver deactivate\` mid-move" "stopped and latched" "$ms ms"
   else
@@ -277,7 +319,7 @@ else
   record SKIP "deactivate mid-move (operator did not confirm the area)"
 fi
 
-say "5. The mission client (move_group) dies mid-trajectory"
+want 5 && say "5. The mission client (move_group) dies mid-trajectory"
 trajectory_start() {  # trajectory_start NAME DELTA: one arm_controller goal of 8 s, as `mission`
   probe trajectory --joint 1 --delta "$2" --seconds 8 >"$DIR/$1.traj" 2>&1 &
   wait_mark "$DIR/$1.traj" goal_accepted 30 || { cat "$DIR/$1.traj" >&2; record FAIL "$1: goal refused"; return 1; }
@@ -285,7 +327,9 @@ trajectory_start() {  # trajectory_start NAME DELTA: one arm_controller goal of 
 delta() {  # joint 1 swing toward 0, for a trajectory
   if (($(j1_deg) > 0)); then echo "-$SWING"; else echo "$SWING"; fi
 }
-if ask "Joint 1 will follow an 8 s trajectory through arm_controller. Is the area clear?"; then
+if ! want 5; then
+  :
+elif ask "Joint 1 will follow an 8 s trajectory through arm_controller. Is the area clear?"; then
   reactivate_mission_path
   d=$(delta)
   watch_start mission 16
@@ -314,8 +358,10 @@ else
   record SKIP "mission client killed (operator did not confirm the area)"
 fi
 
-say "6. The network between the PC and the Jetson is cut mid-move"
-if ask "On the PC, start a slow move (MoveIt goal with make moveit, or the page in the PC's browser). Is it moving?"; then
+want 6 && say "6. The network between the PC and the Jetson is cut mid-move"
+if ! want 6; then
+  :
+elif ask "On the PC, start a slow move (MoveIt goal with make moveit, or the page in the PC's browser). Is it moving?"; then
   watch_start network 30
   read -r -p "Pull the PC's network cable (or turn its Wi-Fi off) and press Enter at the same time... " _
   t0=$(now)
@@ -336,8 +382,10 @@ else
   record SKIP "network cut (no move from the PC)"
 fi
 
-say "7. ros2_control_node dies mid-trajectory (the system must be restarted after it)"
-if ask "Joint 1 will follow a trajectory, then ros2_control_node is killed. Is the area clear?"; then
+want 7 && say "7. ros2_control_node dies mid-trajectory (the system must be restarted after it)"
+if ! want 7; then
+  :
+elif ask "Joint 1 will follow a trajectory, then ros2_control_node is killed. Is the area clear?"; then
   reactivate_mission_path
   d=$(delta)
   watch_start controller 16
@@ -362,16 +410,26 @@ else
   record SKIP "controller killed (operator did not confirm the area)"
 fi
 
-record SKIP "serial cable unplugged: wired inside the base; latch on feedback loss covered by gtests (ADR-0007)"
-row "Serial link lost (cable inside the base)" "STOP latched after 1 s without feedback, release refused until it is back (gtest, ADR-0007)" "the move in progress ends on the Atom"
+if want 7; then
+  record SKIP "serial cable unplugged: wired inside the base; latch on feedback loss covered by gtests"
+  row "Serial link lost (cable inside the base)" "STOP latched after 1 s without feedback, release refused until it is back (gtest)" "the move in progress ends on the Atom"
+fi
 
-say "8. arm_driver dies mid-move (last: the system stops with it)"
-if ask "Joint 1 will move, then arm_driver is killed (SIGKILL). Watch the arm. Is the area clear?"; then
-  stream_start driver --source web --take --angle "$(target_away)"
-  sleep 1.5
-  kill_now '[l]ib/braco_driver/arm_driver' >/dev/null
-  echo "arm_driver killed. No /joint_states from now on: watch the arm."
-  if ask "Did the arm stop at its last target and hold it (motors on), and nothing moved after?"; then
+want 8 && say "8. arm_driver dies mid-move (last: the system stops with it)"
+if ! want 8; then
+  :
+elif ask "Joint 1 will move, then arm_driver is killed (SIGKILL). Watch the arm. Is the area clear?"; then
+  # Killed from the container 0.3 s into the move, as in section 4: from here it came after the move
+  target=$(target_away)
+  watch_start driver 8 --action kill-driver --after 0.3 --after-motion
+  stream_start driver --source web --take --angle "$target"
+  wait "$WATCH_PID"
+  r=$(analyse driver)
+  echo "arm_driver killed (record: $r). No /joint_states from now on: watch the arm."
+  if [[ $(field "$r" moving) != yes ]]; then
+    record FAIL "arm_driver killed: the arm was not moving at the kill ($r)"
+    row "\`arm_driver\` killed (SIGKILL) mid-move" "**FAIL**: not moving at the kill" "-"
+  elif ask "Did the arm stop at its last target ($target deg) and hold it (motors on), and nothing moved after?"; then
     record PASS "arm_driver killed: the arm finished its last target and held"
     row "\`arm_driver\` killed (SIGKILL) mid-move" "the arm finishes its last target and holds; the launch shuts down" "the last target (no feedback)"
   else

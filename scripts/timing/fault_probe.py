@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Clients, faults and a stop-time meter for the fault rehearsal (issue #142, make fault).
+"""Clients, faults and a stop-time meter for the fault rehearsal (make fault).
 
 scripts/fault.sh runs it inside the system container (the repository is mounted on /opt/braco),
 except `analyse`, which needs no ROS and runs on the host.
 
     stream      a client: takes the control (--take) and resends one target at --rate, like the
-                page. Killing it is a client that dies mid-move. --nan sends NaN angles
+                page. Killing it is a client that dies mid-move; --die-after-motion S crashes
+                it S s after the arm starts moving. --nan sends NaN angles
     trajectory  the mission path: takes the control as `mission` and sends one goal to
                 arm_controller (joint --joint moves by --delta deg in --seconds). Killing it is
                 move_group dying mid-trajectory
     watch       records /joint_states, one line per message: wall time and the six angles (rad).
-                --action stop|deactivate --after S sends a STOP or deactivates arm_driver S s
-                after the first message, and marks it in the record
+                --action stop|deactivate|kill-driver --after S sends a STOP, deactivates
+                arm_driver or kills it (SIGKILL) S s after the first message, and marks it in
+                the record. With --after-motion, S s after the arm starts moving instead
     pose        prints the six angles now, in degrees
     analyse     reads a watch record: was the arm moving at the fault, how long it took to stop
                 after it, and how far it went (from --since, else the record's action, else its
@@ -23,6 +25,8 @@ injected from the host (date +%s.%N) and the record line up.
 
 import argparse
 import math
+import os
+import subprocess
 import sys
 import time
 
@@ -30,6 +34,9 @@ STILL_DEG = 0.3  # closer than this to a pose is the same pose (encoder noise)
 STILL_WINDOW_S = 0.3  # the pose holds this long: the arm has stopped. A window, not a step between
 # two messages: at 20 Hz a slow joint (5 deg/s) moves less than STILL_DEG per message
 MOVING_WINDOW_S = 1.0  # motion this long before the fault counts as "moving at the fault"
+MOTION_DEG = 1.0  # --die-after-motion, --after-motion: the arm has started once the moved joint
+# went this far. That joint only: the wrist joints wobble ~1 deg when a client takes the control
+DRIVER_PATTERN = '[l]ib/braco_driver/arm_driver'  # pkill -f: the arm_driver process, not this one
 
 
 # ---- Analysis (no ROS) ------------------------------------------------------------------
@@ -38,6 +45,17 @@ MOVING_WINDOW_S = 1.0  # motion this long before the fault counts as "moving at 
 def step_deg(a, b):
     """Largest joint change between two poses in radians, in degrees."""
     return max(abs(math.degrees(y - x)) for x, y in zip(a, b))
+
+
+def joint_moved(start, pose, joint):
+    """True when joint (1-6) went MOTION_DEG or more from start."""
+    return abs(math.degrees(pose[joint - 1] - start[joint - 1])) >= MOTION_DEG
+
+
+def action_due(t, first, moved, after, after_motion):
+    """True when watch's action is due at t: S s after the first message, or after the motion."""
+    start = moved if after_motion else first
+    return start is not None and t >= start + after
 
 
 def load_record(lines):
@@ -174,11 +192,29 @@ def run_stream(node, args):
         msg.type = ArmCommand.JOINTS
         angle = math.nan if args.nan else args.angle
         msg.targets = [JointTarget(joint=args.joint, angle_deg=angle, speed=args.speed)]
+    start, now = [], []
+    if args.die_after_motion is not None:
+        from sensor_msgs.msg import JointState
+
+        def on_joints(m):
+            now[:] = m.position[:6]
+            if not start:
+                start.extend(now)
+
+        node.create_subscription(JointState, 'joint_states', on_joints, 10)
     mark('streaming')
+    die_at = None
     end = time.monotonic() + args.duration
     while time.monotonic() < end:
         pub.publish(msg)
         rclpy.spin_once(node, timeout_sec=1.0 / args.rate)
+        if die_at is None and start and joint_moved(start, now, args.joint):
+            die_at = time.monotonic() + args.die_after_motion
+        if die_at is not None and time.monotonic() >= die_at:
+            # A crash, not an exit: no cleanup, no goodbye to DDS, like SIGKILL. Killing it from
+            # the host took seconds on the Nano (docker exec), and the short move was over by then
+            mark('died')
+            os._exit(0)
 
 
 def run_trajectory(node, args):
@@ -228,7 +264,7 @@ def run_watch(node, args):
     from sensor_msgs.msg import JointState
     from std_msgs.msg import Bool
 
-    state = {'first': None, 'acted': None}
+    state = {'first': None, 'pose': None, 'moved': None, 'acted': None}
 
     def on_joints(m):
         # arm_driver's stamp (wall clock): a probe that stalls must not shift the samples
@@ -236,7 +272,10 @@ def run_watch(node, args):
         t = stamp if stamp > 0 else time.time()
         if state['first'] is None:
             state['first'] = time.time()
+            state['pose'] = list(m.position[:6])
             mark('ready', state['first'])
+        elif state['moved'] is None and joint_moved(state['pose'], m.position, args.joint):
+            state['moved'] = time.time()
         print(f'{t:.6f} ' + ' '.join(f'{p:.6f}' for p in m.position[:6]), flush=True)
 
     def on_stopped(m):
@@ -260,12 +299,17 @@ def run_watch(node, args):
     end = time.monotonic() + args.duration
     while time.monotonic() < end:
         rclpy.spin_once(node, timeout_sec=0.02)
-        due = state['first'] is not None and time.time() >= state['first'] + args.after
+        due = action_due(
+            time.time(), state['first'], state['moved'], args.after, args.after_motion
+        )
         if args.action and state['acted'] is None and due:
             state['acted'] = time.time()
             mark('action', state['acted'])
             if args.action == 'stop':
                 pub.publish(ArmCommand(type=ArmCommand.STOP, source=args.source))
+            elif args.action == 'kill-driver':
+                # From here, in the container: a kill from the host (docker exec) came seconds late
+                subprocess.run(['pkill', '-9', '-f', DRIVER_PATTERN], check=False)
             else:
                 req = ChangeState.Request()
                 req.transition.id = Transition.TRANSITION_DEACTIVATE
@@ -286,6 +330,12 @@ def main(argv=None):
     s.add_argument('--nan', action='store_true', help='send NaN instead of the angles')
     s.add_argument('--rate', type=float, default=10.0)
     s.add_argument('--duration', type=float, default=120.0)
+    s.add_argument(
+        '--die-after-motion',
+        type=float,
+        metavar='S',
+        help='crash (no cleanup) S s after the arm starts moving, and mark it "# died"',
+    )
 
     t = sub.add_parser('trajectory')
     t.add_argument('--joint', type=int, default=1)
@@ -294,8 +344,14 @@ def main(argv=None):
 
     w = sub.add_parser('watch')
     w.add_argument('--duration', type=float, default=10.0)
-    w.add_argument('--action', choices=['stop', 'deactivate'])
+    w.add_argument('--action', choices=['stop', 'deactivate', 'kill-driver'])
     w.add_argument('--after', type=float, default=2.0)
+    w.add_argument(
+        '--after-motion',
+        action='store_true',
+        help='count --after from when the arm starts moving, not from the first message',
+    )
+    w.add_argument('--joint', type=int, default=1, help='the joint --after-motion watches')
     w.add_argument('--source', default='fault')
 
     sub.add_parser('pose')

@@ -276,7 +276,7 @@ def test_settle_time_tolerance_wider_than_the_swing():
     assert settle_time(_settling(0.5), 0.0, 0.6) == 0.0
 
 
-# ---- fault_probe's stop-time analysis (#142) --------------------------------------------------
+# ---- fault_probe's stop-time analysis --------------------------------------------------------
 
 
 def record(times_and_j1):
@@ -359,3 +359,27 @@ def test_analyse_command_line(tmp_path, capsys):
     f.write_text('\n'.join(record([(1.0 + 0.05 * i, 2) for i in range(8)])))
     assert fault_probe.main(['analyse', str(f), '--since', '1.0']) == 0
     assert capsys.readouterr().out.strip() == 'moving=no stop_ms=0 latched_ms=none travel_deg=0.0'
+
+
+def test_action_due_after_the_first_message():
+    assert not fault_probe.action_due(10.9, 10.0, None, 1.0, False)
+    assert fault_probe.action_due(11.0, 10.0, None, 1.0, False)
+
+
+def test_action_due_after_the_motion_waits_for_it():
+    # --after-motion: the first message does not count, only the start of the motion
+    assert not fault_probe.action_due(20.0, 10.0, None, 0.3, True)
+    assert not fault_probe.action_due(12.2, 10.0, 12.0, 0.3, True)
+    assert fault_probe.action_due(12.3, 10.0, 12.0, 0.3, True)
+
+
+def test_action_due_never_before_the_first_message():
+    assert not fault_probe.action_due(99.0, None, None, 0.0, False)
+
+
+def test_joint_moved_watches_one_joint_only():
+    start = [0.0] * 6
+    wobble = [0.0, 0.0, 0.0, math.radians(1.2), 0.0, math.radians(-1.1)]
+    assert not fault_probe.joint_moved(start, wobble, 1)
+    assert fault_probe.joint_moved(start, [math.radians(1.0)] + [0.0] * 5, 1)
+    assert fault_probe.joint_moved(start, [0.0, 0.0, math.radians(-2.0), 0, 0, 0], 3)
