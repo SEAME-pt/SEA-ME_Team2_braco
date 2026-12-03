@@ -20,7 +20,7 @@ The tables come from the files Gazebo loads: braco_simulation's worlds/lab_bench
 each table stands) and models/lab_table/model.sdf (its top). They are moved into the model's
 `world` frame, the table surface under the arm, with the arm's spawn pose in Gazebo: the
 robot_x, robot_y, robot_z and robot_yaw parameters, the arguments of gazebo.launch.py. So a
-measured table (UNMEASURED today) reaches MoveIt without a second copy of its sizes. Only the
+measured table reaches MoveIt without a second copy of its sizes. Only the
 tops: the legs are under them, out of the arm's reach.
 
 The top's surface is z = 0, the table itself, not the 20 mm margin of the real arm's
@@ -29,7 +29,7 @@ table-clearance check (TABLE_MARGIN_MM, mycobot.hpp): arm_driver still refuses t
 sim.launch.py runs it once move_group is up; it adds the objects and exits. The scene lives in
 move_group, so after a move_group restart run it again:
   ros2 run braco_moveit_config lab_bench_scene.py --ros-args \
-    -p robot_x:=0.07 -p robot_y:=0.085 -p robot_z:=0.75 -p robot_yaw:=0.0
+    -p robot_x:=0.09 -p robot_y:=0.0875 -p robot_z:=0.74 -p robot_yaw:=0.0
 """
 
 import math

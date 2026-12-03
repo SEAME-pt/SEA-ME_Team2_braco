@@ -6,12 +6,13 @@
   Gazebo's origin is on the floor, under the gap, at the tables' rear edge (their short sides):
     x  from the rear edge along the gap (the arm's work area)
     y  across the gap (the gap is at y = 0)
-    z  up, the table top at 0.75 m
+    z  up, the table top at 0.74 m
 
   The arm is not here: launch/gazebo.launch.py spawns it on the table (robot_x, robot_y, robot_z,
-  robot_yaw). test_urdf.py keeps robot_z equal to the height of the table top.
+  robot_yaw). test_lab_bench.py keeps robot_z equal to the height of the table top.
 
-  UNMEASURED: every size of the table and its place (models/lab_table/model.sdf) are provisional.
+  Measured with a tape measure on the lab bench, 2026-11-30: two tables of 0.60 x 1.80 m with a
+  0.010 m gap (models/lab_table/model.sdf has the sizes).
 -->
 <sdf version="1.9">
   <world name="lab_bench">
@@ -75,18 +76,18 @@
       </link>
     </model>
 
-    <!-- The model's frame is on the floor under the table's centre, its 1.60 m side along its y:
-         turned 90 deg, that side runs along x here. Rear edge at x = 0, so each centre is at x = 0.80;
-         the 0.01 m gap at y = 0, so each centre is at y = +-(0.40 + 0.005). -->
+    <!-- The model's frame is on the floor under the table's centre, its 1.80 m side along its y:
+         turned 90 deg, that side runs along x here. Rear edge at x = 0, so each centre is at x = 0.90;
+         the 0.01 m gap at y = 0, so each centre is at y = +-(0.30 + 0.005). -->
     <include>
       <name>lab_table_left</name>
       <uri>model://lab_table</uri>
-      <pose>0.80 0.405 0 0 0 1.5708</pose>
+      <pose>0.90 0.305 0 0 0 1.5708</pose>
     </include>
     <include>
       <name>lab_table_right</name>
       <uri>model://lab_table</uri>
-      <pose>0.80 -0.405 0 0 0 1.5708</pose>
+      <pose>0.90 -0.305 0 0 0 1.5708</pose>
     </include>
   </world>
 </sdf>

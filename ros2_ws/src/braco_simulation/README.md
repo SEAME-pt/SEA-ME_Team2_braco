@@ -93,7 +93,7 @@ them, next to the gap, facing the table top.
 
 | Point | What to know |
 |---|---|
-| Gazebo's origin | On the floor, under the gap, at the rear edge. x along the gap, y across it, z up. The top is at 0.75 m |
+| Gazebo's origin | On the floor, under the gap, at the rear edge. x along the gap, y across it, z up. The top is at 0.74 m |
 | The model's `world` frame | Stays the table surface: TF, MoveIt and the table-clearance check do not change. Only the spawn pose places the arm |
 | The pedestal | Grey, only the look of `g_base` with `gazebo:=true`, as tall as the real mount (30 mm) |
 | Collisions | The table stops the arm in Gazebo and `arm_controller` ends the goal as failed (`PATH_TOLERANCE_VIOLATED` or `GOAL_TOLERANCE_VIOLATED`; through MoveIt, `CONTROL_FAILED`): within 0.3 rad of the trajectory while moving, within 0.07 rad of the last point 0.5 s after it (`constraints` in `controllers.yaml`) |
@@ -101,7 +101,7 @@ them, next to the gap, facing the table top.
 | The gripper | Moves only here (`gripper_actuated:=true`, `gripper_action_controller`); Bullet Featherstone enforces its five mimic joints. On the real arm the fingers stay fixed |
 | Wrist camera | A sensor at `camera_link`, 640×480 at 15 Hz like the real one, on the real camera's topics, so the web page shows it as is. Field of view (60°) `UNMEASURED`. Renders on the GPU, also with `gui:=false` |
 | One simulation per domain | `gazebo.launch.py` (and `sim.launch.py`) refuses to start when a `/controller_manager` already runs (e.g. the `sim` container): use that one, or `make down` first |
-| Unmeasured | The table and pedestal sizes and the arm's position are provisional (`UNMEASURED` in the files) |
+| Measured | Tables (0.60 × 1.80 m, 0.020 m thick, top at 0.74 m, rounded from two readings of 73.8 and 73.9 cm, gap 0.010 m) and the arm's position on table A (x 0.090 m, y 0.0875 m to the axis of joint 1), with a tape measure on the lab bench, 2026-11-30, about ±2 mm. The casing is not centred on the plate (about 5 mm in x, 7.5 mm in y), and the model puts `base_link` on the measured axis. The grey pedestal is the plate's measured footprint, 110 × 150 mm |
 
 Move the arm without editing a file (`braco.launch.py sim:=true` passes the same arguments on):
 

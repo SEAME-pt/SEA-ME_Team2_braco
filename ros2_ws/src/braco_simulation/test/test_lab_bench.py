@@ -16,7 +16,7 @@
 Keep the lab bench scene and the arm's spawn pose in sync.
 
 Checks that the default robot_x, robot_y, robot_z of launch/gazebo.launch.py put the arm's
-pedestal (braco_description's URDF) on one table of worlds/lab_bench.sdf, flush with its rear edge.
+pedestal (braco_description's URDF) on one table of worlds/lab_bench.sdf, inside its edges.
 """
 
 import math
@@ -50,7 +50,8 @@ def load_urdf():
 
 def test_arm_spawns_on_the_lab_bench_table():
     # The model's world frame is the table surface: robot_z must be the height of the table top,
-    # and the default robot_x, robot_y must put the mount on one table, flush with its rear edge.
+    # and the default robot_x, robot_y must put the mount on one table, inside its edges (the
+    # real arm stands 3 cm in from the rear edge, so not flush with it).
     # The tables are turned 90 deg in the world: their long side runs along x, along the gap.
     with open(os.path.join(PACKAGE_DIR, 'launch', 'gazebo.launch.py'), encoding='utf-8') as f:
         launch = f.read()
@@ -72,7 +73,8 @@ def test_arm_spawns_on_the_lab_bench_table():
     assert poses['lab_table_right'][5] == pytest.approx(math.pi / 2, abs=1e-3)
     pedestal = load_urdf().find("link[@name='g_base']/visual[@name='pedestal']/geometry/box")
     pedestal_depth, pedestal_width, _ = floats(pedestal.get('size'))
-    assert default('robot_x') - pedestal_depth / 2 == pytest.approx(centre[0] - long_side / 2)
+    assert default('robot_x') - pedestal_depth / 2 >= centre[0] - long_side / 2
+    assert default('robot_x') + pedestal_depth / 2 <= centre[0] + long_side / 2
     assert default('robot_y') - pedestal_width / 2 >= centre[1] - short_side / 2
     assert default('robot_y') + pedestal_width / 2 <= centre[1] + short_side / 2
 
