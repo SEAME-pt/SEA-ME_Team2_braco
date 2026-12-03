@@ -25,6 +25,7 @@ Checks that
     braco_description/config/controllers.yaml
   * the mock <ros2_control> of the demo has the joints and interfaces of the Gazebo one
   * scripts/lab_bench_scene.py puts Gazebo's table tops under the arm, in `world`
+  * real.launch.py puts the real arm at the same place on the bench as gazebo.launch.py
 
 joint_limits.yaml against JOINT_LIMITS and the URDF: test/test_joint_limits.py.
 """
@@ -204,6 +205,17 @@ def test_lab_bench_scene_puts_the_table_tops_under_the_arm():
         if abs(u) < size_x / 2 and abs(v) < size_y / 2:
             under_the_arm.append(name)
     assert under_the_arm == ['lab_table_left']
+
+
+def test_real_launch_puts_the_arm_where_gazebo_does():
+    # The real arm's bench pose (real.launch.py) is measured once, and the simulation spawns the
+    # arm there: the two defaults must not drift apart, or MoveIt's table is not Gazebo's.
+    with open(os.path.join(PACKAGE_DIR, 'launch', 'real.launch.py'), encoding='utf-8') as f:
+        text = f.read()
+    for name in ('robot_x', 'robot_y', 'robot_z', 'robot_yaw'):
+        match = re.search(r"'%s': \('([^']+)'" % name, text)
+        assert match, name
+        assert float(match.group(1)) == pytest.approx(gazebo_launch_default(name)), name
 
 
 def test_rviz_loads_the_model_move_group_runs():
