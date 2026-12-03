@@ -77,9 +77,9 @@ Safety rules for the arm, its gripper and its camera.
   - The joystick takes control from the page only if you hold **button 8 for about 1 s**.
 - **If `arm_driver` crashes or cannot open the serial port,** the whole system stops. Check with `make status` and
   `make logs`. A crash sends no stop: the arm finishes the last target it got and holds it, motors on.
-- **If the serial link to the arm is lost,** a STOP
-  latches after 1 s without angle feedback, seen within about 2.5 s. `make resume` is refused until the angles come back. The move in progress
-  when the link died still ends on the arm.
+- **If the serial link to the arm is lost,** a STOP latches after 1 s without angle feedback, seen within about
+  2.5 s. `make resume` is refused until the angles come back. The move in progress when the link died still ends on
+  the arm.
 - **A client that dies or goes quiet** (page, joystick, script, mission) stops sending: the watchdog sends a stop
   300 ms after the last command, and the Atom stops the servo ~150 ms later. Results of each fault: section 10.
 
