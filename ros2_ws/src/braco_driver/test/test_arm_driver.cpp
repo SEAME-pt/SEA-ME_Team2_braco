@@ -18,8 +18,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -182,6 +185,16 @@ protected:
     ArmCommand msg;
     msg.type = ArmCommand::JOINTS;
     msg.targets = targets;
+    msg.source = source;
+    command_pub_->publish(msg);
+  }
+
+  void sendAll(const std::string & source, const std::array<double, 6> & angles, uint8_t speed = 30)
+  {
+    ArmCommand msg;
+    msg.type = ArmCommand::ALL_ANGLES;
+    std::copy(angles.begin(), angles.end(), msg.angles_deg.begin());
+    msg.speed = speed;
     msg.source = source;
     command_pub_->publish(msg);
   }
@@ -786,7 +799,8 @@ TEST_F(ArmDriverTest, GripperReleaseAndLed)
 
 TEST_F(ArmDriverTest, LostPortFailsTheServiceAndKeepsRunning)
 {
-  start();
+  // Without the feedback latch, so power_on reaches the dead port
+  start({rclcpp::Parameter("feedback_timeout_s", 0.0)});
   ASSERT_TRUE(
     waitUntil(
       [this] {
@@ -799,4 +813,239 @@ TEST_F(ArmDriverTest, LostPortFailsTheServiceAndKeepsRunning)
   ASSERT_TRUE(r);
   EXPECT_FALSE(r->success);
   EXPECT_EQ(r->message.rfind("power on failed: ", 0), 0u) << r->message;
+}
+
+// ---- Fault injection: bad data and serial loss ------------------------------------
+
+TEST_F(ArmDriverTest, NonFiniteAnglesAreDroppedAndDoNotFeedTheWatchdog)
+{
+  start({rclcpp::Parameter("command_timeout_ms", 200)});
+  ASSERT_TRUE(take("web")->success);
+  sendJoints("web", {target(1, 5)});
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 1;}));
+
+  // A buggy client streams NaN and inf: nothing reaches the port, and the watchdog still stops
+  // the arm, as if the client had gone quiet
+  constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+  constexpr double inf = std::numeric_limits<double>::infinity();
+  for (int i = 0; i < 12; ++i) {
+    sendJoints("web", {target(1, nan)});
+    sendAll("web", {0, inf, 0, 0, 0, 0});
+    std::this_thread::sleep_for(50ms);
+  }
+  EXPECT_GE(frames(protocol::STOP), 1u) << "bad commands kept the watchdog from stopping the arm";
+  EXPECT_EQ(frames(protocol::SEND_ANGLE), 1u);
+  EXPECT_EQ(frames(protocol::SEND_ANGLES), 0u);
+
+  // A whole command is dropped, its good targets too: half a command is not what the client meant
+  sendJoints("web", {target(2, 10), target(3, nan)});
+  std::this_thread::sleep_for(300ms);
+  EXPECT_EQ(frames(protocol::SEND_ANGLE), 1u);
+
+  // The driver keeps serving: the next good command moves, and a STOP latches
+  sendJoints("web", {target(1, 10)});
+  EXPECT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 2;}));
+  const size_t stops = frames(protocol::STOP);
+  sendType("web", ArmCommand::STOP);
+  EXPECT_TRUE(waitUntil([&] {return frames(protocol::STOP) > stops;}));
+  EXPECT_TRUE(waitUntil([this] {return lastStopped() == 1;}));
+}
+
+TEST_F(ArmDriverTest, NonFiniteAnglesDoNotKeepTheControl)
+{
+  start({rclcpp::Parameter("control_idle_s", 0.3)});
+  ASSERT_TRUE(take("web")->success);
+  ASSERT_TRUE(waitUntil([this] {return lastOwner() == "web";}));
+  for (int i = 0; i < 12; ++i) {   // 0.6 s, twice control_idle_s
+    sendJoints("web", {target(1, std::numeric_limits<double>::quiet_NaN())});
+    std::this_thread::sleep_for(50ms);
+  }
+  EXPECT_EQ(lastOwner(), "") << "bad commands kept the lease alive";
+}
+
+TEST_F(ArmDriverTest, AnglesOutOfTheLimitsAreClamped)
+{
+  start({rclcpp::Parameter("command_timeout_ms", 5000)});
+  ASSERT_TRUE(take("web")->success);
+  sendJoints("web", {target(1, 500)});
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 1;}));
+  EXPECT_EQ(mycobot::fake::readInt16(arm_->received(protocol::SEND_ANGLE)[0].data, 1), 16600);
+
+  sendAll("web", {-500, 0, 0, 0, 0, 0});
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLES) == 1;}));
+  EXPECT_EQ(mycobot::fake::readInt16(arm_->received(protocol::SEND_ANGLES)[0].data, 0), -16600);
+  EXPECT_NEAR(arm_->state().angles[0], -166.0, 1e-9);   // J1's limit, mycobot::JOINT_LIMITS
+}
+
+TEST_F(ArmDriverTest, PoseIntoTheTableIsNotSent)
+{
+  start({rclcpp::Parameter("command_timeout_ms", 5000)});
+  ASSERT_TRUE(take("web")->success);
+  sendAll("web", {0, -130, 0, 0, 0, 0});   // the tool below TABLE_MARGIN_MM
+  std::this_thread::sleep_for(300ms);
+  EXPECT_EQ(frames(protocol::SEND_ANGLES), 0u);
+  EXPECT_EQ(arm_->state().angles, mycobot::ZERO_ANGLES);
+
+  // Not an error: the driver goes on, and a STOP still latches
+  sendAll("web", {10, 0, 0, 0, 0, 0});
+  EXPECT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLES) == 1;}));
+  sendType("web", ArmCommand::STOP);
+  EXPECT_TRUE(waitUntil([this] {return lastStopped() == 1;}));
+}
+
+TEST_F(ArmDriverTest, MotionFromAWrongSourceIsIgnored)
+{
+  start({rclcpp::Parameter("command_timeout_ms", 5000)});
+  // Free control: no source moves the arm, not even an empty one
+  sendJoints("", {target(1, 5)});
+  sendJoints("intruder", {target(1, 5)});
+  sendAll("mission", {5, 0, 0, 0, 0, 0});
+  // Owned: only the exact name passes
+  ASSERT_TRUE(take("web")->success);
+  sendJoints("Web", {target(1, 5)});
+  sendJoints("web ", {target(1, 5)});
+  sendJoints("", {target(1, 5)});
+  std::this_thread::sleep_for(300ms);
+  EXPECT_EQ(frames(protocol::SEND_ANGLE), 0u);
+  EXPECT_EQ(frames(protocol::SEND_ANGLES), 0u);
+  EXPECT_EQ(lastOwner(), "web");
+
+  // A STOP from a wrong source still stops: STOP is obeyed from anyone (ADR-0002)
+  sendType("intruder", ArmCommand::STOP);
+  EXPECT_TRUE(waitUntil([this] {return lastStopped() == 1;}));
+  EXPECT_TRUE(waitUntil([this] {return lastOwner() == "";}));
+}
+
+TEST_F(ArmDriverTest, SerialLossDuringAMoveStopsFeedbackAndStopStillLatches)
+{
+  start({rclcpp::Parameter("command_timeout_ms", 5000)});
+  ASSERT_TRUE(take("web")->success);
+  sendJoints("web", {target(1, 5)});
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 1;}));
+  const auto count = [this] {std::lock_guard<std::mutex> lock(mutex_); return joints_.size();};
+  ASSERT_TRUE(waitUntil([&] {return count() > 0;}));
+
+  arm_.reset();   // the cable is pulled mid-move
+  // No more /joint_states: clients see them go stale (ADR-0004) and stop
+  std::this_thread::sleep_for(300ms);
+  const size_t seen = count();
+  std::this_thread::sleep_for(500ms);
+  EXPECT_EQ(count(), seen);
+
+  // The node still answers, and a STOP latches with nothing to write to: motion stays refused
+  // when the cable comes back, until a person releases it
+  sendType("web", ArmCommand::STOP);
+  EXPECT_TRUE(waitUntil([this] {return lastStopped() == 1;}));
+  EXPECT_TRUE(waitUntil([this] {return lastOwner() == "";}));
+  const auto t = take("web");
+  ASSERT_TRUE(t);
+  EXPECT_FALSE(t->success);
+}
+
+// ---- Feedback loss latches a STOP -------------------------------------------------
+
+TEST_F(ArmDriverTest, FeedbackLossLatchesAStopUntilTheLinkIsBackAndAPersonReleases)
+{
+  start({
+    rclcpp::Parameter("command_timeout_ms", 30000),
+    rclcpp::Parameter("feedback_timeout_s", 0.5),
+    rclcpp::Parameter("stop_hold_s", 0.0)});
+  ASSERT_TRUE(take("web")->success);
+  sendJoints("web", {target(1, 5)});
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 1;}));
+  ASSERT_TRUE(waitUntil([this] {return lastStopped() == 0;}));   // the latched false at configure
+
+  // The link goes dead mid-move: the arm hears nothing back
+  arm_->update([](auto & s) {s.silent = true;});
+  ASSERT_TRUE(waitUntil([this] {return lastStopped() == 1;}, 10s)) << "no latch on feedback loss";
+  EXPECT_TRUE(waitUntil([this] {return lastOwner() == "";}));
+  EXPECT_TRUE(waitUntil([this] {return frames(protocol::STOP) >= 1;}, 10s));
+
+  // While it is lost, nobody can release the latch, and the client stream is ignored
+  const auto refused = trigger(release_stop_client_);
+  ASSERT_TRUE(refused);
+  EXPECT_FALSE(refused->success);
+  EXPECT_NE(refused->message.find("feedback"), std::string::npos) << refused->message;
+  sendJoints("web", {target(1, 20)});
+
+  // The link comes back: the stop is sent again, the latch holds and nothing moves
+  const size_t stops = frames(protocol::STOP);
+  arm_->update([](auto & s) {s.silent = false;});
+  EXPECT_TRUE(waitUntil([&] {return frames(protocol::STOP) > stops;}, 10s));
+  sendJoints("web", {target(1, 20)});
+  std::this_thread::sleep_for(300ms);
+  EXPECT_EQ(frames(protocol::SEND_ANGLE), 1u);
+  EXPECT_EQ(lastStopped(), 1);
+
+  // A person releases it: it moves only after a new take and a new command
+  const auto released = trigger(release_stop_client_);
+  ASSERT_TRUE(released);
+  EXPECT_TRUE(released->success) << released->message;
+  std::this_thread::sleep_for(300ms);
+  EXPECT_EQ(frames(protocol::SEND_ANGLE), 1u);
+  ASSERT_TRUE(take("web")->success);
+  sendJoints("web", {target(1, 20)});
+  EXPECT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 2;}));
+}
+
+TEST_F(ArmDriverTest, ClosedPortLatchesAStopOnItsOwn)
+{
+  start({rclcpp::Parameter("feedback_timeout_s", 0.5)});
+  ASSERT_TRUE(take("web")->success);
+  ASSERT_TRUE(
+    waitUntil(
+      [this] {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return !joints_.empty();
+      }));
+  arm_.reset();   // every write fails with EIO: publishAngles is never reached
+  EXPECT_TRUE(waitUntil([this] {return lastStopped() == 1;}, 5s));
+  EXPECT_TRUE(waitUntil([this] {return lastOwner() == "";}));
+  const auto t = take("web");
+  ASSERT_TRUE(t);
+  EXPECT_FALSE(t->success);
+}
+
+TEST_F(ArmDriverTest, FeedbackTimeoutZeroLeavesTheLatchOff)
+{
+  arm_->update([](auto & s) {s.silent = true;});
+  start({rclcpp::Parameter("feedback_timeout_s", 0.0)});
+  ASSERT_TRUE(waitUntil([this] {return lastStopped() == 0;}));
+  std::this_thread::sleep_for(2s);
+  EXPECT_EQ(lastStopped(), 0);
+}
+
+TEST_F(ArmDriverTest, DeadLinkLatchesWithinAboutASecondOfTheTimeout)
+{
+  // Temperatures every 0.2 s (the fixture): the worst case, a slow read in every pass
+  start({rclcpp::Parameter("feedback_timeout_s", 1.0)});
+  ASSERT_TRUE(waitUntil([this] {return lastStopped() == 0;}));
+  ASSERT_TRUE(
+    waitUntil(
+      [this] {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return !joints_.empty();
+      }));
+  const auto lost = std::chrono::steady_clock::now();
+  arm_->update([](auto & s) {s.silent = true;});
+  ASSERT_TRUE(waitUntil([this] {return lastStopped() == 1;}, 8s));
+  // Each read of a dead link waits ~0.6 s (angles) or ~2 s (temperatures, voltages): without
+  // skipping them the latch came ~4.4 s after the loss
+  EXPECT_LT(std::chrono::steady_clock::now() - lost, 2500ms);
+
+  // Temperatures and voltages are still published, invalid, without waiting on the port
+  size_t temps = 0;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    temps = temps_.size();
+  }
+  ASSERT_TRUE(
+    waitUntil(
+      [&] {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return temps_.size() >= temps + 2;
+      }));
+  std::lock_guard<std::mutex> lock(mutex_);
+  EXPECT_FALSE(temps_.back().valid);
+  EXPECT_FALSE(volts_.back().valid);
 }
