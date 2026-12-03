@@ -200,7 +200,7 @@ private:
   std::atomic<bool> running_{true};
   std::atomic<bool> active_{false};    // lifecycle state active: motion allowed
   std::atomic<bool> read_only_{false};
-  std::atomic<bool> stopped_{false};   // STOP latch; written under state_mutex_ (ADR-0005, 0007)
+  std::atomic<bool> stopped_{false};   // STOP latch; written under state_mutex_ (ADR-0005)
 
   bool stop_requested_ = false;
   std::map<int, Target> pending_joints_;
