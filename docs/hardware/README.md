@@ -5,5 +5,6 @@ The physical setup: the myCobot 280 Jetson Nano, its parts, its serial protocol 
 | Doc | Content |
 |---|---|
 | [inventory.md](inventory.md) | Parts list, serial numbers and photos |
+| [network.md](network.md) | Jetson ↔ Raspberry Pi cable, PC over Wi-Fi, time sync, ROS 2 across the machines |
 | [protocol_commands.md](protocol_commands.md) | Serial commands used to talk to the arm |
 | [urdf-sim-to-real.md](urdf-sim-to-real.md) | URDF model: origin, changes, sim-to-real validation |
