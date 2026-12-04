@@ -89,5 +89,54 @@
       <uri>model://lab_table</uri>
       <pose>0.90 -0.305 0 0 0 1.5708</pose>
     </include>
+
+    <!-- The pick (orange) and place (blue) spots: flat marks on the table top, only a look (no
+         collision). Measured on the real arm, 2026-12-03, as the tool point over each mark in the
+         arm's base_link (braco_mission/README.md has the table); here in the world:
+           world x = robot_x + x in base_link   (robot_x = 0.090)
+           world y = robot_y + y in base_link   (robot_y = 0.0875)
+         The arm's yaw is 0, so no turn. Height: the table top, 0.74 m, plus 1 mm so the mark does
+         not flicker against it. test_lab_bench.py keeps each mark on a table and within the arm's
+         reach. -->
+    <model name="spot_pk1">
+      <static>true</static>
+      <pose>0.288 0.2065 0.741 0 0 0</pose>
+      <link name="link">
+        <visual name="mark">
+          <geometry><cylinder><radius>0.015</radius><length>0.002</length></cylinder></geometry>
+          <material><ambient>1 0.5 0 1</ambient><diffuse>1 0.5 0 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="spot_pk2">
+      <static>true</static>
+      <pose>0.347 0.0385 0.741 0 0 0</pose>
+      <link name="link">
+        <visual name="mark">
+          <geometry><cylinder><radius>0.015</radius><length>0.002</length></cylinder></geometry>
+          <material><ambient>1 0.5 0 1</ambient><diffuse>1 0.5 0 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="spot_pl1">
+      <static>true</static>
+      <pose>0.231 -0.1085 0.741 0 0 0</pose>
+      <link name="link">
+        <visual name="mark">
+          <geometry><cylinder><radius>0.015</radius><length>0.002</length></cylinder></geometry>
+          <material><ambient>0.2 0.4 1 1</ambient><diffuse>0.2 0.4 1 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="spot_pl2">
+      <static>true</static>
+      <pose>0.154 0.2595 0.741 0 0 0</pose>
+      <link name="link">
+        <visual name="mark">
+          <geometry><cylinder><radius>0.015</radius><length>0.002</length></cylinder></geometry>
+          <material><ambient>0.2 0.4 1 1</ambient><diffuse>0.2 0.4 1 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
   </world>
 </sdf>

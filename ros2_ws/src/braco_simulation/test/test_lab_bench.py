@@ -79,6 +79,40 @@ def test_arm_spawns_on_the_lab_bench_table():
     assert default('robot_y') + pedestal_width / 2 <= centre[1] + short_side / 2
 
 
+def test_spots_are_on_a_table_and_within_the_arms_reach():
+    # The pick and place marks (spot_*) sit on a table top, at its height, and 15 to 30 cm from the
+    # arm's axis (robot_x, robot_y): the arm works there with the tool pointing down. They are
+    # models of their own, not <include>s, so lab_bench_scene.py (which reads the tables) ignores
+    # them.
+    with open(os.path.join(PACKAGE_DIR, 'launch', 'gazebo.launch.py'), encoding='utf-8') as f:
+        launch = f.read()
+
+    def default(name):
+        return float(re.search(r"'%s', default_value='([^']+)'" % name, launch).group(1))
+
+    world = ET.parse(os.path.join(PACKAGE_DIR, 'worlds', 'lab_bench.sdf')).getroot()
+    tables = {i.find('name').text: floats(i.find('pose').text)
+              for i in world.iter('include') if i.find('name').text.startswith('lab_table')}
+    table = ET.parse(os.path.join(PACKAGE_DIR, 'models', 'lab_table', 'model.sdf')).getroot()
+    short_side, long_side, _ = floats(
+        table.find(".//collision[@name='top_collision']/geometry/box/size").text)
+    top = default('robot_z')
+    marks = [m for m in world.findall('.//model') if m.get('name').startswith('spot_')]
+    spots = {m.get('name'): floats(m.find('pose').text) for m in marks}
+    assert sorted(spots) == ['spot_pk1', 'spot_pk2', 'spot_pl1', 'spot_pl2']
+    for name, (x, y, z, _, _, _) in spots.items():
+        # A thin disc just above the table top (the tables are turned 90 deg: their long side
+        # runs along x, their short side along y), and no collision: only a look
+        assert top < z < top + 0.005, name
+        on_a_table = [t for t, (tx, ty, *_rest) in tables.items()
+                      if abs(x - tx) < long_side / 2 and abs(y - ty) < short_side / 2]
+        assert len(on_a_table) == 1, name
+        reach = math.hypot(x - default('robot_x'), y - default('robot_y'))
+        assert 0.15 < reach < 0.30, '%s is %.0f cm from the arm' % (name, reach * 100)
+    for mark in marks:
+        assert mark.find('.//collision') is None, mark.get('name')
+
+
 def test_world_runs_the_systems_the_model_needs():
     # #123: the gripper's five mimic joints need a physics engine that enforces <mimic> (Bullet
     # Featherstone; DART does not), and the wrist camera renders only with the Sensors system.

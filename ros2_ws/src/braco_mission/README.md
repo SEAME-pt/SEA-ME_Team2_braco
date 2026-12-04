@@ -302,7 +302,9 @@ point is under `TABLE_MARGIN_MM` (20 mm). So z is the height of the tip, not of 
   and not 13 cm, or the fingers not fully closed. It moves z only.
 - The first 2 readings of `pk2` of the first series (x about 0.258, y about -0.041) are not in the mean: the
   remaining two series agree to 3 mm in x and 2 mm in z.
-- The spots are not in the Gazebo world yet.
+- The spots are in the Gazebo world as flat marks (`spot_pk1`, `spot_pk2`, `spot_pl1`, `spot_pl2` in
+  `braco_simulation`'s `worlds/lab_bench.sdf`), at the arm's place plus the x and y above. Their z is the table top,
+  not the tool point's.
 
 ### Measure a spot
 
