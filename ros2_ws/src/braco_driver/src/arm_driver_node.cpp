@@ -717,17 +717,24 @@ void ArmDriver::publishAngles()
 
 void ArmDriver::publishTemps()
 {
-  std::optional<mycobot::ServoTemps> temps;
+  mycobot::TempReading reading;   // NoReply unless read below
   if (link_ok_) {   // else invalid at once: the arm did not answer the last read
     std::lock_guard<std::mutex> lock(serial_mutex_);
-    temps = mc_->getTemps();
-    link_ok_ = temps.has_value();
+    reading = mc_->getTemps();
+    // An implausible reply is still a reply: the link is up, only this reading is wrong
+    link_ok_ = reading.status != mycobot::TempRead::NoReply;
   }
   ServoTemperatures msg;
   msg.header.stamp = now();
-  msg.valid = temps.has_value();
-  if (temps) {
-    std::copy(temps->begin(), temps->end(), msg.celsius.begin());
+  msg.valid = reading.ok();
+  if (reading.ok()) {
+    std::copy(reading.temps.begin(), reading.temps.end(), msg.celsius.begin());
+  } else if (reading.status == mycobot::TempRead::Implausible) {
+    // No checksum on the reply: one bad byte can read as a hot servo. Raw bytes for the log
+    RCLCPP_WARN(
+      get_logger(), "implausible temperature reading (each joint must be %d..%d C), "
+      "published as invalid; raw bytes: %s", mycobot::TEMP_PLAUSIBLE_MIN_C,
+      mycobot::TEMP_PLAUSIBLE_MAX_C, mycobot::hexBytes(reading.raw).c_str());
   } else {
     RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 10000, "no answer to temperature read");
   }
