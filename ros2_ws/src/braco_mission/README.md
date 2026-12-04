@@ -365,7 +365,7 @@ Conditions: the real arm (myCobot 280 Jetson Nano), moved with the joystick, res
 camera fitted with the fingers closed, the tool pointing down (tilted by up to about 14°, mostly under 7°).
 
 - z is the height of the tip, not of the table (z = -0.030 m). The tip stays above the table: `arm_driver` refuses a
-  pose whose lowest point is under `TABLE_MARGIN_MM` (20 mm).
+  pose whose lowest point is under `TABLE_MARGIN_MM` (5 mm).
 - x and y do not depend on the tool length, because the tool is vertical. z does, and needs the fingers closed. The TF
   says the tip is about 11 mm above the table where a ruler gave 20 mm (one check): the model's `tcp` is about 9 mm
   too low. The cause is not known.

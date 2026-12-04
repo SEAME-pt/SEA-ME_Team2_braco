@@ -96,7 +96,7 @@ def generate_launch_description():
                 condition=IfCondition(LaunchConfiguration('rviz')))
 
     # The table tops into move_group's planning scene (it waits for move_group): MoveIt then
-    # refuses or avoids a pose in the table. arm_driver still keeps its own 20 mm margin
+    # refuses or avoids a pose in the table. arm_driver still keeps its own 5 mm margin
     lab_bench_scene = Node(
         package='braco_moveit_config', executable='lab_bench_scene.py', output='screen',
         parameters=[{name: ParameterValue(LaunchConfiguration(name), value_type=float)
