@@ -103,6 +103,18 @@ TEST(EvaluateTemps, TieGoesToTheFirstJoint) {
     EXPECT_EQ(check.level, mc::TempLevel::Warm);
 }
 
+TEST(Temperatures, PlausibleRange) {
+    EXPECT_TRUE(mc::plausibleTemps({1, 30, 40, 50, 65, 99}));
+    EXPECT_FALSE(mc::plausibleTemps({0, 30, 40, 50, 65, 60}));    // a servo did not answer
+    EXPECT_FALSE(mc::plausibleTemps({30, 30, 40, 50, 65, 100}));  // corrupted byte
+    EXPECT_FALSE(mc::plausibleTemps({30, 30, -1, 50, 65, 60}));
+}
+
+TEST(Temperatures, HexBytes) {
+    EXPECT_EQ(mc::hexBytes({}), "");
+    EXPECT_EQ(mc::hexBytes({0x1e, 0x00, 0xff}), "1e 00 ff");
+}
+
 TEST(TempColour, GreenYellowRed) {
     const auto g = mc::tempColour(mc::TempLevel::Normal);
     const auto y = mc::tempColour(mc::TempLevel::Warm);

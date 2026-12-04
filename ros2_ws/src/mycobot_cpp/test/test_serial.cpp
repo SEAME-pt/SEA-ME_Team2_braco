@@ -151,12 +151,73 @@ TEST_F(FakeArm, TemperaturesOneByteOrTwoBytesPerJoint) {
     Bytes wide;
     for (int v : {40, 41, 42, 43, 44, 45}) appendInt16(wide, v);
     respond(frame(mc::protocol::GET_SERVO_TEMPS, wide));
-    EXPECT_EQ(arm_->getTemps(1), (mc::ServoTemps{40, 41, 42, 43, 44, 45}));
+    const auto reading = arm_->getTemps(1);
+    EXPECT_EQ(reading.status, mc::TempRead::Ok);
+    EXPECT_EQ(reading.temps, (mc::ServoTemps{40, 41, 42, 43, 44, 45}));
+    EXPECT_EQ(reading.raw, wide);
 }
 
-TEST_F(FakeArm, UnknownTemperatureFormatGivesNothing) {
+TEST_F(FakeArm, UnknownTemperatureFormatIsImplausible) {
     respond(frame(mc::protocol::GET_SERVO_TEMPS, {30, 31, 32}));
-    EXPECT_FALSE(arm_->getTemps(1).has_value());
+    const auto reading = arm_->getTemps(1);
+    EXPECT_EQ(reading.status, mc::TempRead::Implausible);
+    EXPECT_EQ(reading.raw, (Bytes{30, 31, 32}));
+    EXPECT_EQ(reading.temps, (mc::ServoTemps{}));
+}
+
+TEST_F(FakeArm, NoTemperatureReplyIsNoReply) {
+    const auto reading = arm_->getTemps(1);  // nobody answers
+    EXPECT_EQ(reading.status, mc::TempRead::NoReply);
+    EXPECT_TRUE(reading.raw.empty());
+    EXPECT_FALSE(arm_->checkTemps(1).has_value());
+}
+
+TEST_F(FakeArm, OneByteTemperatureOutsideThePlausibleRange) {
+    const Bytes high = {30, 31, 32, 33, 34, 100};  // one byte above TEMP_PLAUSIBLE_MAX_C
+    respond(frame(mc::protocol::GET_SERVO_TEMPS, high));
+    auto reading = arm_->getTemps(1);
+    EXPECT_EQ(reading.status, mc::TempRead::Implausible);
+    EXPECT_EQ(reading.temps, (mc::ServoTemps{30, 31, 32, 33, 34, 100}));
+    EXPECT_EQ(reading.raw, high);
+    pty_.wait();
+
+    const Bytes zero = {30, 0, 32, 33, 34, 35};  // J2 did not answer
+    respond(frame(mc::protocol::GET_SERVO_TEMPS, zero));
+    reading = arm_->getTemps(1);
+    EXPECT_EQ(reading.status, mc::TempRead::Implausible);
+    EXPECT_EQ(reading.raw, zero);
+    pty_.wait();
+
+    // An implausible reading is never checked: no level, so no hot warning
+    respond(frame(mc::protocol::GET_SERVO_TEMPS, {30, 31, 32, 33, 34, 0xF0}));
+    EXPECT_FALSE(arm_->checkTemps(1).has_value());
+}
+
+TEST_F(FakeArm, TwoByteTemperatureOutsideThePlausibleRange) {
+    Bytes high;
+    for (int v : {40, 41, 42, 43, 44, 300}) appendInt16(high, v);
+    respond(frame(mc::protocol::GET_SERVO_TEMPS, high));
+    auto reading = arm_->getTemps(1);
+    EXPECT_EQ(reading.status, mc::TempRead::Implausible);
+    EXPECT_EQ(reading.temps[5], 300);
+    EXPECT_EQ(reading.raw, high);
+    pty_.wait();
+
+    Bytes negative;
+    for (int v : {40, 41, -5, 43, 44, 45}) appendInt16(negative, v);
+    respond(frame(mc::protocol::GET_SERVO_TEMPS, negative));
+    EXPECT_EQ(arm_->getTemps(1).status, mc::TempRead::Implausible);
+    pty_.wait();
+
+    Bytes zero;
+    for (int v : {0, 41, 42, 43, 44, 45}) appendInt16(zero, v);
+    respond(frame(mc::protocol::GET_SERVO_TEMPS, zero));
+    EXPECT_EQ(arm_->getTemps(1).status, mc::TempRead::Implausible);
+}
+
+TEST_F(FakeArm, PlausibleRangeEdgesAreValid) {
+    respond(frame(mc::protocol::GET_SERVO_TEMPS, {1, 99, 30, 30, 30, 30}));
+    EXPECT_EQ(arm_->getTemps(1).status, mc::TempRead::Ok);
 }
 
 TEST_F(FakeArm, VoltagesInTenthsOfAVolt) {
