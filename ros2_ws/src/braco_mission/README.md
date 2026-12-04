@@ -232,56 +232,60 @@ Position only: send the orientation as all zeros. Checked in Gazebo (2026-11-10)
 
 ## The bench and the spots
 
-The bench is where the arm works, and MoveIt knows it: two tables with their gap are in the planning scene, so a goal
-in the table is refused (`GOAL_STATE_INVALID`) and a plan goes over it. The pick and place spots are marks on the
-table whose poses are measured in `base_link`, the arm's own frame, so a real object put on a mark is where the
-arm expects it.
+The arm works on a bench of two tables with a narrow gap. MoveIt has the two table tops in its planning scene
+([braco_moveit_config](../braco_moveit_config/README.md#run-on-the-real-arm)) and the Gazebo world has the same bench
+([braco_simulation](../braco_simulation/README.md#the-lab-bench)). The spots are marks on the table: a real object
+put on a mark is where the arm expects it.
 
-Two frames are in play. `world` is the table surface under the arm (the planning scene's tables are in it, the top at
-z = 0). `base_link` is the bottom of the Jetson casing, 30 mm above the table, on the axis of joint 1. The tool point
-`tcp` is the middle of the closed fingertips, 130 mm from the flange (gripper and camera fitted). A spot's pose is the
-`tcp` over its mark, so a spot on the table surface is at z = -0.030 m in `base_link` (the arm stops its tip about
-20 mm above the table, see below).
+Two frames:
+
+| Frame | Zero |
+|---|---|
+| `world` | The table surface under the arm |
+| `base_link` | The bottom of the arm's casing, on the axis of joint 1, 30 mm above the table |
+
+So z in `base_link` is z in `world` minus 0.030 m. A spot's pose is the tool point `tcp` over its mark: the middle of
+the closed fingertips, 130 mm from the flange (gripper and camera fitted).
 
 ### The bench (measured 2026-11-30)
 
-Tape measure, on the lab bench with the real arm (myCobot 280 Jetson Nano), two tables of the same size:
+Tape measure, on the lab bench with the real arm (myCobot 280 Jetson Nano). The two tables have the same size.
 
 | What | Value |
 |---|---|
 | Table top | 0.60 x 1.80 m, 0.020 m thick |
-| Gap between the two tables | 0.010 m |
-| Height, floor to the top | 0.74 m (rounded from two readings, 73.8 and 73.9 cm) |
-| Arm on table A, axis of joint 1 | 0.090 m from the tables' rear edge, 0.0875 m from the middle of the gap |
-| Direction of the arm | Its front along the tables, away from the rear edge (yaw 0) |
+| Gap between the tables | 0.010 m |
+| Height, floor to the top | 0.74 m (two readings, 73.8 and 73.9 cm) |
+| Arm on table A, axis of joint 1 | 0.090 m from the rear edge, 0.0875 m from the middle of the gap |
+| Arm direction | Front along the tables, away from the rear edge (yaw 0) |
 
-The axis is the middle of the Jetson casing (10 x 11.5 cm), measured from the edges of the casing. The casing is not
-centred on the grey G-shape plate under it (11 x 15 cm): the plate is about 5 mm off in x and 7.5 mm in y, which the
-model ignores. The error of these numbers is about 2 mm.
+The error is about 2 mm. The axis is the middle of the casing (10 x 11.5 cm). The casing is off the middle of the grey
+plate under it (11 x 15 cm) by about 5 mm in x and 7.5 mm in y: the model ignores this.
 
 ### Set up the bench
 
-1. Put the arm on the table next to the gap, front along the tables, and mark its plate with tape so it does not move.
-   If it moves, measure it again.
-2. Measure the table (size, thickness, height of the top), the gap, and the arm's place from the rear edge and the gap.
-3. Write the numbers where they live, once: the table in `braco_simulation`'s `models/lab_table/model.sdf` and
-   `worlds/lab_bench.sdf`, the arm's place in `robot_x`, `robot_y`, `robot_z` of `braco_simulation`'s
-   `launch/gazebo.launch.py` and of `braco_moveit_config`'s `launch/real.launch.py`. A test keeps the two launch files equal.
-4. `make test` (on the PC). Then look at the planning scene, with `move_group` running (`make moveit` on the real arm,
-   the `sim` container in simulation):
+1. Put the arm on the table next to the gap, front along the tables. Mark its plate with tape: if it moves, measure
+   again.
+2. Measure the tables (size, thickness, height of the top), the gap, and the arm's place from the rear edge and the gap.
+3. Write the numbers where they live:
+   - tables: `models/lab_table/model.sdf` (size) and `worlds/lab_bench.sdf` (place), in `braco_simulation`;
+   - arm: `robot_x`, `robot_y`, `robot_z` and `robot_yaw` in `braco_simulation`'s `launch/gazebo.launch.py` and
+     `braco_moveit_config`'s `launch/real.launch.py` (a test keeps the two equal);
+   - spots: their marks in `worlds/lab_bench.sdf`, and the table below.
+4. `make test`. Then, with `move_group` running (`make moveit` on the real arm, the `sim` container in simulation),
+   ask for the planning scene:
 
    ```bash
    make run CMD='ros2 service call /get_planning_scene moveit_msgs/srv/GetPlanningScene "{components: {components: 16}}"'
    ```
 
-   It lists `lab_table_left` and `lab_table_right` with their sizes. The Foxglove 3D panel does not draw a planning
-   scene: RViz does (green boxes).
+   It lists `lab_table_left` and `lab_table_right` with their sizes. Foxglove's 3D panel does not draw a planning
+   scene; RViz does (green boxes).
 
 ### The spots (measured 2026-12-03)
 
-Four marks on the table, named `pk1`, `pk2` (pick) and `pl1`, `pl2` (place). Each is the mean of the readings of
-`ros2 run tf2_ros tf2_echo base_link tcp`, with the arm still, coming back to the cross each time. The spread is the
-largest minus the smallest reading.
+Marks `pk1`, `pk2` (pick) and `pl1`, `pl2` (place). Each row is the mean of the readings of
+`ros2 run tf2_ros tf2_echo base_link tcp` with the arm still. The spread is the largest minus the smallest reading.
 
 | Spot | x (m) | y (m) | z (m) | Spread x / y / z (mm) | Readings | Distance from the axis (cm) | Table |
 |---|---|---|---|---|---|---|---|
@@ -291,31 +295,26 @@ largest minus the smallest reading.
 | `pl2` | 0.064 | 0.172 | -0.019 | 1 / 6 / 2 | 3 | 18 | A |
 
 Conditions: the real arm (myCobot 280 Jetson Nano), moved with the joystick, rest mode off, no load, gripper and
-camera fitted with the fingers closed, the tool pointing down (tilted by up to about 14°, mostly under 7°). The
-marks are 18 to 26 cm from the axis. The arm stops the tip above the table: `arm_driver` refuses a pose whose lowest
-point is under `TABLE_MARGIN_MM` (20 mm). So z is the height of the tip, not of the table, which is at z = -0.030.
+camera fitted with the fingers closed, the tool pointing down (tilted by up to about 14°, mostly under 7°).
 
-- x and y hold with the gripper open or closed (the tool is vertical, so a wrong tool length only moves z). z is right
-  only with the gripper closed, as the model has it (130 mm).
-- The z read from the TF is about 9 mm lower than the real tip: a ruler gave 20 mm between the tip and the table
-  (once), while the TF says about 11 mm. The cause is not known: the gripper with the camera may be about 12 cm long
-  and not 13 cm, or the fingers not fully closed. It moves z only.
-- The first 2 readings of `pk2` of the first series (x about 0.258, y about -0.041) are not in the mean: the
-  remaining two series agree to 3 mm in x and 2 mm in z.
-- The spots are in the Gazebo world as flat marks (`spot_pk1`, `spot_pk2`, `spot_pl1`, `spot_pl2` in
-  `braco_simulation`'s `worlds/lab_bench.sdf`), at the arm's place plus the x and y above. Their z is the table top,
-  not the tool point's.
+- z is the height of the tip, not of the table (z = -0.030 m). The tip stays above the table: `arm_driver` refuses a
+  pose whose lowest point is under `TABLE_MARGIN_MM` (20 mm).
+- x and y do not depend on the tool length, because the tool is vertical. z does, and needs the fingers closed. The TF
+  says the tip is about 11 mm above the table where a ruler gave 20 mm (one check): the model's `tcp` is about 9 mm
+  too low. The cause is not known.
+- The Gazebo world has a flat mark for each spot (`spot_*`, see
+  [braco_simulation](../braco_simulation/README.md#the-lab-bench)).
 
 ### Measure a spot
 
-1. Mark the spot on the table with a cross and its name. Put it 15 to 25 cm from the axis.
-2. With the joystick, take the tip, gripper closed and pointing down, over the cross as low as the arm allows. Look
+1. Mark a cross and its name on the table, 15 to 25 cm from the axis.
+2. With the joystick, put the tip over the cross, gripper closed and pointing down, as low as the arm allows. Look
    from straight above, or hang a plumb line from the tip.
-3. Stop and wait 2 s. Read the pose: `make run CMD='timeout 4 ros2 run tf2_ros tf2_echo base_link tcp'` (on the
-   Jetson). z is about -0.019 with the tip 20 mm above the table (see above). If z is below -0.023, check the gap
-   with a ruler and stop lowering when it is under 15 mm.
-4. Move the arm away and come back to the cross **from the same direction**; read again. Three readings.
-5. Keep the mean and the spread (largest minus smallest) of x, y and z.
+3. Wait 2 s, then read the pose (on the Jetson):
+   `make run CMD='timeout 4 ros2 run tf2_ros tf2_echo base_link tcp'`. Stop lowering if a ruler shows less than 15 mm
+   between the tip and the table.
+4. Move the arm away and come back to the cross from the same direction. Three readings.
+5. Keep the mean and the spread of x, y and z.
 
 ## Code
 

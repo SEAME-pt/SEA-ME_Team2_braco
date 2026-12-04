@@ -97,7 +97,7 @@ make moveit RVIZ=false   # move_group only
 for the real arm. A goal moves the arm only while `mission` holds the control (ADR-0004): use `move_to_pose`, not RViz
 alone.
 
-After the check, `real.launch.py` also runs `lab_bench_scene.py`: the two table tops of the lab bench appear in the planning scene (green boxes in RViz), so MoveIt refuses a goal in the table (`GOAL_STATE_INVALID`) or plans around it. The arm's place on the bench is the launch arguments `robot_x`, `robot_y`, `robot_z` and `robot_yaw`. Their defaults are the ones measured with a tape measure on the lab bench on 2026-11-30 (x 0.090 m, y 0.0875 m, table top 0.74 m, about ±2 mm), the same as the simulation's spawn pose; `test/test_moveit_config.py` keeps the two equal. If the arm is moved on the bench, measure it again and pass the new values (`real.launch.py robot_x:=0.1`). The 20 mm margin of the table-clearance check stays in `arm_driver`.
+After the check, `real.launch.py` also runs `lab_bench_scene.py`: the two table tops of the lab bench appear in the planning scene (green boxes in RViz), so MoveIt sees a pose in the table as a collision and plans over it. The arm's place on the bench is the launch arguments `robot_x`, `robot_y`, `robot_z` and `robot_yaw`. Their defaults are the measured ones ([braco_mission](../braco_mission/README.md#the-bench-and-the-spots)), equal to the simulation's (`test/test_moveit_config.py` keeps them equal). If the arm is moved on the bench, measure it again and pass the new values (`real.launch.py robot_x:=0.1`).
 
 ## Rules of the config
 
