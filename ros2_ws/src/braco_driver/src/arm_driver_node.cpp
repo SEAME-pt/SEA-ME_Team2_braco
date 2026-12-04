@@ -37,6 +37,24 @@ constexpr const char * INACTIVE =
   " refused: arm_driver inactive (ros2 lifecycle set /arm_driver activate)";
 constexpr const char * LATCHED = " refused: STOP latched (make resume, or call arm/release_stop)";
 
+// True when every angle of a motion command is a finite number. The library refuses NaN
+// and inf too, but only on the serial thread, after the command has fed the watchdog and the lease
+bool anglesAreFinite(const braco_interfaces::msg::ArmCommand & msg)
+{
+  using braco_interfaces::msg::ArmCommand;
+  if (msg.type == ArmCommand::JOINTS) {
+    return std::all_of(
+      msg.targets.begin(), msg.targets.end(),
+      [](const auto & t) {return std::isfinite(t.angle_deg);});
+  }
+  if (msg.type == ArmCommand::ALL_ANGLES) {
+    return std::all_of(
+      msg.angles_deg.begin(), msg.angles_deg.end(),
+      [](double a) {return std::isfinite(a);});
+  }
+  return true;
+}
+
 }  // namespace
 
 ArmDriver::ArmDriver(const rclcpp::NodeOptions & options)
@@ -52,6 +70,7 @@ ArmDriver::ArmDriver(const rclcpp::NodeOptions & options)
   declare_parameter<int>("command_gap_ms", 25);
   declare_parameter<double>("control_idle_s", 5.0);
   declare_parameter<double>("stop_hold_s", 3.0);
+  declare_parameter<double>("feedback_timeout_s", 1.0);
   declare_parameter<bool>("read_only", false);
 }
 
@@ -71,6 +90,9 @@ ArmDriver::CallbackReturn ArmDriver::on_configure(const rclcpp_lifecycle::State 
     std::chrono::duration<double>(get_parameter("control_idle_s").as_double()));
   stop_hold_ = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
     std::chrono::duration<double>(std::max(0.0, get_parameter("stop_hold_s").as_double())));
+  feedback_timeout_ = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+    std::chrono::duration<double>(
+      std::max(0.0, get_parameter("feedback_timeout_s").as_double())));
 
   try {
     mc_ = std::make_unique<mycobot::MyCobot280>(port, static_cast<int>(baud));
@@ -156,6 +178,13 @@ ArmDriver::CallbackReturn ArmDriver::on_configure(const rclcpp_lifecycle::State 
         [this, state]() {mc_->setGripperState(state, gripper_speed_);});
     });
 
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    last_feedback_ = std::chrono::steady_clock::now();   // the timeout counts from the port open
+    feedback_lost_ = false;
+  }
+  link_ok_ = true;   // before the serial thread starts: it is the only one to touch them after
+  angle_misses_ = 0;
   running_ = true;
   serial_thread_ = std::thread([this]() {serialLoop();});   // monitoring starts here
   return CallbackReturn::SUCCESS;
@@ -306,10 +335,14 @@ void ArmDriver::publishStopped(bool on)
 
 void ArmDriver::latchStop(const std::string & source)
 {
-  const bool was_stopped = stopped_.exchange(true);
+  bool was_stopped = false;
   std::string dropped;
   {
+    // Under the lock, like releaseStop: the serial thread latches too (feedback loss),
+    // so a release cannot clear a latch that came in between its check and its clear
     std::lock_guard<std::mutex> lock(state_mutex_);
+    was_stopped = stopped_.exchange(true);
+    if (!was_stopped) {publishStopped(true);}
     stop_requested_ = true;
     pending_joints_.clear();
     pending_all_.reset();
@@ -322,7 +355,6 @@ void ArmDriver::latchStop(const std::string & source)
   }
   const char * who = source.empty() ? "?" : source.c_str();
   if (!was_stopped) {
-    publishStopped(true);
     RCLCPP_WARN(
       get_logger(), "STOP from '%s': latched, motion refused (make resume, after %.1f s)", who,
       std::chrono::duration<double>(stop_hold_).count());
@@ -334,31 +366,37 @@ void ArmDriver::latchStop(const std::string & source)
   }
 }
 
-// Check-then-clear is safe only because rclcpp::spin is single-threaded: no STOP in between.
+// Check and clear under state_mutex_: the serial thread may latch a STOP at any time.
 void ArmDriver::releaseStop(bool & success, std::string & message)
 {
   success = true;
-  if (!stopped_) {
-    message = "not stopped";
-    return;
-  }
-  std::chrono::steady_clock::duration left{};
   {
     std::lock_guard<std::mutex> lock(state_mutex_);
-    left = last_stop_ + stop_hold_ - std::chrono::steady_clock::now();
+    if (!stopped_) {
+      message = "not stopped";
+      return;
+    }
+    const auto left = last_stop_ + stop_hold_ - std::chrono::steady_clock::now();
+    if (feedback_lost_) {
+      // Released now, the arm would take commands the moment the link comes back
+      success = false;
+      message = "release refused: no angle feedback from the arm (serial link lost?)";
+    } else if (left > std::chrono::steady_clock::duration::zero()) {
+      success = false;
+      char buf[96];
+      std::snprintf(
+        buf, sizeof(buf), "release refused: %.1f s left of the hold after the last STOP",
+        std::chrono::duration<double>(left).count());
+      message = buf;
+    } else {
+      stopped_ = false;
+      publishStopped(false);
+    }
   }
-  if (left > std::chrono::steady_clock::duration::zero()) {
-    success = false;
-    char buf[96];
-    std::snprintf(
-      buf, sizeof(buf), "release refused: %.1f s left of the hold after the last STOP",
-      std::chrono::duration<double>(left).count());
-    message = buf;
+  if (!success) {
     RCLCPP_WARN(get_logger(), "%s", message.c_str());
     return;
   }
-  stopped_ = false;
-  publishStopped(false);
   message = "stop released (the arm stays still: take the control and send a new command)";
   RCLCPP_WARN(get_logger(), "%s", message.c_str());
 }
@@ -473,6 +511,14 @@ void ArmDriver::onCommand(const ArmCommand & msg)
       msg.source.c_str(), control_.owner().c_str());
     return;
   }
+  // Before touch() and last_motion_command_: a client streaming bad angles must not keep the
+  // lease, nor the watchdog from stopping the arm. The whole command goes, not half of it
+  if (!anglesAreFinite(msg)) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), *get_clock(), 2000, "motion from '%s' ignored: an angle is not a finite number",
+      msg.source.c_str());
+    return;
+  }
   control_.touch(std::chrono::steady_clock::now());
   switch (msg.type) {
     case ArmCommand::JOINTS:
@@ -553,6 +599,7 @@ void ArmDriver::serialLoop()
       // Right after a motion command, or every state period while idle.
       if (sent || now >= next_state) {
         publishAngles();
+        checkFeedback();   // after each read, not once per pass: a pass can hold several reads
         next_state = now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
           state_period_);
       }
@@ -562,9 +609,11 @@ void ArmDriver::serialLoop()
       const bool volt_due = now >= next_volt;
       if (volt_due && (!temp_due || next_volt < next_temp)) {
         publishVoltages();
+        checkFeedback();
         next_volt = now + temp_period;
       } else if (temp_due) {
         publishTemps();
+        checkFeedback();
         next_temp = now + temp_period;
       }
       checkWatchdog();
@@ -576,6 +625,8 @@ void ArmDriver::serialLoop()
       RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000, "serial error: %s", e.what());
       std::this_thread::sleep_for(100ms);
     }
+    // Outside the try: a port that fails every write never reaches publishAngles
+    checkFeedback();
   }
 }
 
@@ -631,10 +682,29 @@ void ArmDriver::publishAngles()
     std::lock_guard<std::mutex> lock(serial_mutex_);
     angles = mc_->getAngles(ANGLE_READ_RETRIES, ANGLE_READ_TIMEOUT);
   }
+  if (angles) {
+    angle_misses_ = 0;
+    link_ok_ = true;
+  } else if (++angle_misses_ >= 2) {
+    link_ok_ = false;
+  }
   if (!angles) {
     // No message at all: clients see the state go stale and stop.
     RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "no valid angle feedback");
     return;
+  }
+  bool recovered;   // valid angles again after a feedback loss
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    last_feedback_ = std::chrono::steady_clock::now();
+    recovered = feedback_lost_;
+    feedback_lost_ = false;
+    // The latch's stop may have gone into a dead link: send it again now that the arm answers
+    if (recovered) {stop_requested_ = true;}
+  }
+  if (recovered) {
+    RCLCPP_WARN(
+      get_logger(), "angle feedback is back: stop sent again, STOP still latched (make resume)");
   }
   sensor_msgs::msg::JointState msg;
   msg.header.stamp = now();
@@ -648,9 +718,10 @@ void ArmDriver::publishAngles()
 void ArmDriver::publishTemps()
 {
   std::optional<mycobot::ServoTemps> temps;
-  {
+  if (link_ok_) {   // else invalid at once: the arm did not answer the last read
     std::lock_guard<std::mutex> lock(serial_mutex_);
     temps = mc_->getTemps();
+    link_ok_ = temps.has_value();
   }
   ServoTemperatures msg;
   msg.header.stamp = now();
@@ -666,9 +737,10 @@ void ArmDriver::publishTemps()
 void ArmDriver::publishVoltages()
 {
   std::optional<mycobot::ServoVolts> volts;
-  {
+  if (link_ok_) {
     std::lock_guard<std::mutex> lock(serial_mutex_);
     volts = mc_->getVoltages();
+    link_ok_ = volts.has_value();
   }
   ServoVoltages msg;
   msg.header.stamp = now();
@@ -698,6 +770,24 @@ void ArmDriver::checkWatchdog()
     moving_ = false;
     std::this_thread::sleep_for(command_gap_);
   }
+}
+
+void ArmDriver::checkFeedback()
+{
+  if (feedback_timeout_ <= std::chrono::steady_clock::duration::zero()) {return;}
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (feedback_lost_ ||
+      std::chrono::steady_clock::now() - last_feedback_ <= feedback_timeout_)
+    {
+      return;
+    }
+    feedback_lost_ = true;
+  }
+  RCLCPP_ERROR(
+    get_logger(), "no angle feedback for %.1f s (serial link lost?): STOP latched",
+    std::chrono::duration<double>(feedback_timeout_).count());
+  latchStop("feedback");
 }
 
 }  // namespace braco_driver
