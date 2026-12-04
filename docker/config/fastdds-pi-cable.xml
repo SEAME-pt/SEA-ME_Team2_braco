@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Fast DDS profile for the Raspberry Pi: ROS 2 traffic only over the cable to the Jetson (eth0, 192.168.50.0/24).
+  Fast DDS profile for the Raspberry Pi: ROS 2 traffic only over the cable to the Jetson (eth0).
 
   Without it Fast DDS announces and uses every interface, so the Jetson and the Pi send each other everything twice:
   over the cable and over the school Wi-Fi. With it the Pi announces only its cable address and sends only through
@@ -13,7 +13,7 @@
 <dds xmlns="http://www.eprosima.com">
   <profiles>
     <transport_descriptors>
-      <!-- UDP only through eth0; netmask_filter drops remote addresses outside 192.168.50.0/24 (the Jetson's Wi-Fi one) -->
+      <!-- UDP only through eth0; netmask_filter drops remote addresses outside eth0's subnet (the Jetson's Wi-Fi one) -->
       <transport_descriptor>
         <transport_id>cable_udp</transport_id>
         <type>UDPv4</type>

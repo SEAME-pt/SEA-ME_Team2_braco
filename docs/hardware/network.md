@@ -16,13 +16,13 @@ setup.
 ## Layout
 
 ```
-                     school Wi-Fi 10.20.0.0/16 (DHCP, gateway and DNS 10.20.0.1)
+                     school Wi-Fi (DHCP)
         ┌──────────────────────────────┬──────────────────────────────┐
         │ wlan0                        │ wlan0                        │
  ┌──────┴──────┐  eth0          eth0 ┌─┴──────────────┐        ┌──────┴──────┐
  │ Jetson Nano │──────── cable ──────│ Raspberry Pi 5 │        │  team PC    │
- │ host braco  │ 192.168.50.1/24     │ host BracoPi5  │        │             │
- │ arm_driver  │     192.168.50.2/24 │ MoveIt, planned│        │ RViz, web   │
+ │ host braco  │ JETSON_CABLE_IP     │ host BracoPi5  │        │             │
+ │ arm_driver  │     PI_CABLE_IP     │ MoveIt, planned│        │ RViz, web   │
  └──────┬──────┘                     └────────────────┘        └─────────────┘
         │ /dev/ttyTHS1
       Atom (arm)
@@ -30,17 +30,20 @@ setup.
 
 | Machine | Host name | User | Cable (`eth0`) | Wi-Fi (`wlan0`) | SSH port |
 |---|---|---|---|---|---|
-| Jetson Nano | `braco` (`braco.local`) | `er` | `192.168.50.1/24`, fixed | DHCP | 4242 |
-| Raspberry Pi 5 | `BracoPi5` | `bracopi` | `192.168.50.2/24`, fixed | DHCP | 22 |
+| Jetson Nano | `braco` (`braco.local`) | `er` | `JETSON_CABLE_IP`, fixed | DHCP | 4242 |
+| Raspberry Pi 5 | `BracoPi5` | `bracopi` | `PI_CABLE_IP`, fixed | DHCP | 22 |
 | Team PC | own | own | none | DHCP | n/a |
 
-- The cable network `192.168.50.0/24` has no gateway and no DNS: internet traffic on both boards goes through the Wi-Fi.
+- The cable network `CABLE_SUBNET` has no gateway and no DNS: internet traffic on both boards goes through the Wi-Fi.
+- The cable addresses are kept out of the repository for security; ask the team for them. Below,
+  `JETSON_CABLE_IP` and `PI_CABLE_IP` are the two boards' cable addresses with their `/24` prefix, `CABLE_SUBNET` is
+  their `/24` network, and an address without `/24` is written `JETSON_CABLE_ADDR` or `PI_CABLE_ADDR`.
 - The Wi-Fi addresses can change. To reach the Pi when its Wi-Fi address is unknown, go through the Jetson and the
   cable, for example with an SSH client entry:
 
   ```
   Host pijet
-    HostName 192.168.50.2
+    HostName PI_CABLE_ADDR
     User bracopi
     ProxyJump braco
   ```
@@ -51,25 +54,25 @@ Both boards use NetworkManager. One profile on each side, bound to `eth0`, stati
 
 | Board | Profile | Address |
 |---|---|---|
-| Jetson | `pi-link` | `192.168.50.1/24` |
-| Pi | `jetson-link` | `192.168.50.2/24` |
+| Jetson | `pi-link` | `JETSON_CABLE_IP` |
+| Pi | `jetson-link` | `PI_CABLE_IP` |
 
 To create them again (the Pi's `sudo` asks for the password):
 
 ```bash
 # on the Jetson
 sudo nmcli con add type ethernet ifname eth0 con-name pi-link \
-  ipv4.method manual ipv4.addresses 192.168.50.1/24 ipv6.method disabled connection.autoconnect yes
+  ipv4.method manual ipv4.addresses JETSON_CABLE_IP ipv6.method disabled connection.autoconnect yes
 # on the Pi
 sudo nmcli con add type ethernet ifname eth0 con-name jetson-link \
-  ipv4.method manual ipv4.addresses 192.168.50.2/24 ipv4.never-default yes ipv6.method disabled connection.autoconnect yes
+  ipv4.method manual ipv4.addresses PI_CABLE_IP ipv4.never-default yes ipv6.method disabled connection.autoconnect yes
 ```
 
 Keep only one profile per board for `eth0`. Raspberry Pi OS ships a `netplan-eth0` profile (DHCP); if it is left in
 place it can take `eth0` at boot and the fixed address is gone. List with `nmcli con show`, delete with
 `sudo nmcli con delete netplan-eth0`.
 
-Check: `ping -c 100 -i 0.2 192.168.50.2` from the Jetson.
+Check: `ping -c 100 -i 0.2 PI_CABLE_ADDR` from the Jetson.
 
 | Path, Jetson → Pi (100 pings, 0.2 s apart) | min | mean | max | loss |
 |---|---|---|---|---|
@@ -84,7 +87,7 @@ The Pi follows the Jetson's clock over the cable, so the time stamps of the two 
   the end of `/etc/chrony/chrony.conf`:
 
   ```
-  allow 192.168.50.0/24
+  allow CABLE_SUBNET
   local stratum 10
   ```
 
@@ -93,14 +96,14 @@ The Pi follows the Jetson's clock over the cable, so the time stamps of the two 
 - **Pi** (chrony 4.6, client): `/etc/chrony/sources.d/jetson.sources`:
 
   ```
-  server 192.168.50.1 iburst prefer minpoll 4 maxpoll 6
+  server JETSON_CABLE_ADDR iburst prefer minpoll 4 maxpoll 6
   ```
 
   The Debian pool stays in `chrony.conf` as a fallback if the cable is out. The Pi does not serve time.
 
 Installing chrony replaces `systemd-timesyncd` on both boards.
 
-Check on the Pi: `chronyc sources` marks `192.168.50.1` with `^*` (selected); `chronyc tracking` shows the offset.
+Check on the Pi: `chronyc sources` marks `JETSON_CABLE_ADDR` with `^*` (selected); `chronyc tracking` shows the offset.
 
 | Pi ↔ Jetson clock offset (chrony's estimate, 20 samples 30 s apart, 10 min) | typical | worst sample | RMS |
 |---|---|---|---|
@@ -115,7 +118,7 @@ the defaults in [compose.yml](../../docker/compose.yml). No static peers: discov
 
 The Pi talks DDS **only over the cable**, through the Fast DDS profile
 [fastdds-pi-cable.xml](../../docker/config/fastdds-pi-cable.xml): UDP only through `eth0` with the netmask filter on,
-plus shared memory for containers on the Pi itself. The Pi then announces only `192.168.50.2` and ignores the Jetson's
+plus shared memory for containers on the Pi itself. The Pi then announces only its cable address and ignores the Jetson's
 Wi-Fi address, so the Jetson reaches it only over the cable. A container uses the profile when
 `FASTDDS_DEFAULT_PROFILES_FILE` points to the file. The Jetson and the PCs keep Fast DDS's default (every interface).
 
@@ -149,7 +152,7 @@ on the other.
   ```
 
 To see which path the traffic takes, capture on the Jetson while the test runs (its `sudo` needs no password):
-`sudo tcpdump -i any -nn -q udp and \( host 192.168.50.2 or host <Pi Wi-Fi address> \)`.
+`sudo tcpdump -i any -nn -q udp and \( host PI_CABLE_ADDR or host PI_WIFI_ADDR \)`.
 
 Results with the cable-only profile on the Pi (2026-12-04; Jetson's `real` container running, arm not moving):
 
