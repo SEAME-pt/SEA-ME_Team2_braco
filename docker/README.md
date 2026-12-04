@@ -33,7 +33,7 @@ Ubuntu 26.04 + ROS 2 Lyrical for the myCobot 280 Jetson Nano, in Docker.
 | `docker/compose/nvidia.yml`, `dri.yml` | GPU overrides for the PC |
 | `docker/Dockerfile` | Stages `base`, `jetson`, `pc`, `ci` |
 | `docker/.env.example` | Copied to `docker/.env` by `make setup` |
-| `docker/config/` | `colcon-defaults.yaml`; `team-domains.tsv`: each teammate's ROS domain ([section 6](#6-the-sim-container-pc)) |
+| `docker/config/` | `colcon-defaults.yaml`; `team-domains.tsv`: each teammate's ROS domain ([section 6](#6-the-sim-container-pc)); `fastdds-pi-cable.xml`: the Raspberry Pi's DDS only over the cable to the Jetson ([network.md](../docs/hardware/network.md#ros-2-across-the-machines)) |
 | `docker/scripts/` | Entrypoint, environment, smoke test, installers; `team-domain.sh` (used by `make setup` and `make lint`) |
 | `docker/tests/talker-listener.sh` | The ROS 2 network test (mounted read-only in `dev`) |
 | `docker/tests/team-domain-test.sh` | Tests `team-domain.sh` (run by `make lint`) |

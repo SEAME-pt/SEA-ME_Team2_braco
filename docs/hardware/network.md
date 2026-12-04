@@ -4,14 +4,14 @@ How the three machines are connected, how their clocks agree, and how to check t
 
 The Jetson Nano and the Raspberry Pi 5 sit on the arm and are joined by an Ethernet cable. Each teammate's PC reaches
 both of them over the school Wi-Fi. `arm_driver` and the arm's serial port stay on the Jetson; the Pi talks to the arm
-only through ROS 2 topics.
+only through ROS 2 topics, over the cable.
 
 Measured on 2026-12-03: Jetson Nano (Ubuntu 20.04 host, `real` container running, arm not moving), Raspberry Pi 5
-(16 GB, Debian 13), one team PC (Ubuntu 26.04), all on the school Wi-Fi; Jetson ↔ Pi cable at 100 Mb/s.
+(16 GB, Debian 13), one team PC (Ubuntu 26.04), all on the school Wi-Fi; Jetson ↔ Pi cable at 100 Mb/s. The Pi's cable-only DDS profile was tested on 2026-12-04, same
+setup.
 
 **Contents:** [Layout](#layout) · [Cable link](#cable-link) · [Time sync](#time-sync) ·
-[ROS 2 across the machines](#ros-2-across-the-machines) · [Which interface DDS uses](#which-interface-dds-uses) ·
-[Known gaps](#known-gaps)
+[ROS 2 across the machines](#ros-2-across-the-machines) · [Known gaps](#known-gaps)
 
 ## Layout
 
@@ -111,10 +111,28 @@ Well under 1 ms. This is chrony's own estimate, not an independent measurement.
 ## ROS 2 across the machines
 
 All three use the real arm's domain, 22, with Fast DDS (`rmw_fastrtps_cpp`) and `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`,
-the defaults in [compose.yml](../../docker/compose.yml). No static peers: discovery is by multicast on both networks.
+the defaults in [compose.yml](../../docker/compose.yml). No static peers: discovery is by multicast.
 
-Test with [talker-listener.sh](../../docker/tests/talker-listener.sh): the C++ talker on one machine, the checked
-Python listener on the other.
+The Pi talks DDS **only over the cable**, through the Fast DDS profile
+[fastdds-pi-cable.xml](../../docker/config/fastdds-pi-cable.xml): UDP only through `eth0` with the netmask filter on,
+plus shared memory for containers on the Pi itself. The Pi then announces only `192.168.50.2` and ignores the Jetson's
+Wi-Fi address, so the Jetson reaches it only over the cable. A container uses the profile when
+`FASTDDS_DEFAULT_PROFILES_FILE` points to the file. The Jetson and the PCs keep Fast DDS's default (every interface).
+
+| Pair | Path |
+|---|---|
+| Jetson ↔ Pi | cable only |
+| PC ↔ Jetson | Wi-Fi |
+| PC ↔ Pi | **none**: the PCs are not on the cable, and the Pi does not use the Wi-Fi for DDS |
+
+Without the profile, Fast DDS announces every interface, and the Jetson and the Pi sent each other everything twice:
+captured on the Jetson for 40 s on 2026-12-03 (Pi talking, Jetson listening), 2759 UDP packets came from the Pi's cable
+address and 2755 from its Wi-Fi address.
+
+### Check
+
+[talker-listener.sh](../../docker/tests/talker-listener.sh): the C++ talker on one machine, the checked Python listener
+on the other.
 
 - PC and Jetson: `make net-talk` on one, `make net-listen` on the other.
 - Pi: it has no image of its own in the repo yet. Built by hand from the Jetson stage, which has the demo nodes and
@@ -124,36 +142,36 @@ Python listener on the other.
   docker build --target jetson -t braco-test/jetson:lyrical docker     # 9 min 32 s on the Pi 5, 2026-12-03
   docker run --rm --network host --ipc host --init \
     -e ROS_DOMAIN_ID=22 -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET \
-    -e SEAME_ROLE=pi-test -v ~/braco-test/docker/tests:/opt/seame/tests:ro \
+    -e FASTDDS_DEFAULT_PROFILES_FILE=/opt/seame/config/fastdds-pi-cable.xml \
+    -e SEAME_ROLE=pi-test \
+    -v ~/braco-test/docker/tests:/opt/seame/tests:ro -v ~/braco-test/docker/config:/opt/seame/config:ro \
     braco-test/jetson:lyrical bash /opt/seame/tests/talker-listener.sh listener    # or: talker
   ```
 
-| Talker → listener (10 messages each) | Result | First message after |
-|---|---|---|
-| Jetson → Pi | PASS, no gaps | 1.9 s |
-| Pi → Jetson | PASS, no gaps | 3.9 s |
-| PC → Pi | PASS, no gaps | 1.5 s |
-| Pi → PC | PASS, no gaps | 1.3 s |
-| PC → Jetson | PASS, no gaps | 5.0 s |
-| Jetson → PC | PASS, no gaps | 1.3 s |
+To see which path the traffic takes, capture on the Jetson while the test runs (its `sudo` needs no password):
+`sudo tcpdump -i any -nn -q udp and \( host 192.168.50.2 or host <Pi Wi-Fi address> \)`.
 
+Results with the cable-only profile on the Pi (2026-12-04; Jetson's `real` container running, arm not moving):
+
+| Talker → listener | Result | First message after | Packets seen on the Jetson (≈45 s capture) |
+|---|---|---|---|
+| Pi → Jetson (20 messages) | PASS, no gaps | 4.4 s | all on the cable; none from or to the Pi's Wi-Fi address |
+| Jetson → Pi (20 messages) | PASS, no gaps | 2.1 s | all on the cable; none from or to the Pi's Wi-Fi address |
+| Jetson → PC (10 messages) | PASS, no gaps | 1.7 s | n/a (Wi-Fi, unchanged) |
+| PC → Pi (5 messages, 25 s) | FAIL, as expected | none | n/a |
+| Pi → PC (5 messages, 25 s) | FAIL, as expected | none | n/a |
+
+Before the profile (2026-12-03, every machine on the default), all six directions between the three machines passed.
 "First message after" includes DDS discovery, so it varies from run to run.
-
-## Which interface DDS uses
-
-**Both.** Fast DDS announces every interface of a board, so the Jetson and the Pi send each other the same traffic over
-the cable and over the Wi-Fi. Captured on the Jetson for 40 s, Pi talking, Jetson listening: 2759 UDP packets came from
-the Pi's cable address and 2755 from its Wi-Fi address.
-
-The messages arrive, but the school Wi-Fi is in the path between two boards that are 0.5 m apart. Restricting DDS to
-`eth0` on the boards would cut off the PCs, which reach them only over the Wi-Fi. The choice (a switch that puts the
-PC on the cable, a discovery server, static peers, or another RMW) is open and belongs to the decision on how the
-Jetson and the Pi talk, which is not written yet.
 
 ## Known gaps
 
+- **No DDS between a PC and the Pi.** Nothing on the Pi needs it today. When nodes on the Pi (MoveIt) must be seen from a
+  PC (RViz), one of these is needed: a switch that puts the PC on the cable, or the Jetson routing between the Wi-Fi
+  and the cable (IP forwarding, a firewall rule, and a route on each PC). Not decided yet: it belongs to the decision on
+  how the Jetson and the Pi talk.
 - **The cable runs at 100 Mb/s.** The Jetson advertises 1000baseT/Full and the Pi 5 has gigabit Ethernet, so the cable
   is the likely limit (only two pairs wired, or a damaged pair). Enough for `/joint_states` and trajectories; to check
   with another cable before camera images cross the link.
-- DDS is not restricted to the cable yet (see [Which interface DDS uses](#which-interface-dds-uses)).
-- The Pi has no image or compose profile in the repo yet; the test image above is built by hand.
+- The Pi has no image or compose profile in the repo yet; the test image above is built by hand, and the profile is
+  passed by hand with `FASTDDS_DEFAULT_PROFILES_FILE`.
