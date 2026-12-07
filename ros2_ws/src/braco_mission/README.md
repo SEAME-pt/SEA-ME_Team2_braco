@@ -309,9 +309,9 @@ Two frames:
 | Frame | Zero |
 |---|---|
 | `world` | The table surface under the arm |
-| `base_link` | The bottom of the arm's casing, on the axis of joint 1, 30 mm above the table |
+| `base_link` | The bottom of the arm's casing, on the axis of joint 1, 32 mm above the table |
 
-So z in `base_link` is z in `world` minus 0.030 m. A spot's pose is the tool point `tcp` over its mark: the middle of
+So z in `base_link` is z in `world` minus 0.032 m. A spot's pose is the tool point `tcp` over its mark: the middle of
 the closed fingertips, 130 mm from the flange (gripper and camera fitted).
 
 ### The bench (measured 2026-11-30, checked again 2026-12-07)
@@ -364,12 +364,12 @@ Marks `pk1`, `pk2` (pick) and `pl1`, `pl2` (place). Each row is the mean of the 
 Conditions: the real arm (myCobot 280 Jetson Nano), moved with the joystick, rest mode off, no load, gripper and
 camera fitted with the fingers closed, the tool pointing down (tilted by up to about 11°, mostly under 7°).
 
-- z is the height of the tip, not of the table (z = -0.030 m). The tip stays above the table: `arm_driver` refuses a
+- z is the height of the tip, not of the table (z = -0.032 m). The tip stays above the table: `arm_driver` refuses a
   pose whose lowest point is under `TABLE_MARGIN_MM` (5 mm).
 - x and y do not depend on the tool length, because the tool is vertical. z does, and needs the fingers closed. The TF
-  says the tip is about 11 mm above the table where a ruler gave 20 mm (one check): the model's `tcp` is about 9 mm
-  too low. The cause is not known: the tool length (13 cm) and the base height (32 mm; 30 mm in the model) were
-  checked on 2026-12-07 and fit. `main` saw about the same 10 mm (`TABLE_MARGIN_MM` in `mycobot.hpp`).
+  said the tip was about 11 mm above the table where a ruler gave 20 mm (one check, base height 30 mm in the model
+  then): the model's `tcp` was about 9 mm too low. The cause is not known: the tool length (13 cm) and the base
+  height (32 mm, now in the model too) were checked on 2026-12-07 and fit. `main` saw about the same 10 mm (`TABLE_MARGIN_MM` in `mycobot.hpp`).
 - The Gazebo world has a flat mark for each spot (`spot_*`, see
   [braco_simulation](../braco_simulation/README.md#the-lab-bench)).
 

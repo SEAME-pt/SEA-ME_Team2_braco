@@ -67,9 +67,9 @@ world -> g_base -> base_link -> link1 -> link2 -> link3 -> link4 -> link5 -> lin
   (`mycobot_280_pi/G_base.dae`), turned 90° so its long side runs along y like the Jetson casing; collision is a box
   of the same size. With `gazebo:=true` it looks like the lab bench's grey pedestal, at the same height
   and with the same collision box: only the look changes.
-- `base_link`: the bottom of the Jetson casing, in the plate's pocket: `g_base_height` = 0.030 m above the table.
-  **Measured**: table to the top of the casing = 140 mm (`BASE_HEIGHT_MM`), minus the 109.7 mm casing
-  (`CASING_HEIGHT_MM`) = 30.3 mm; the vendor mounts it at 30 mm.
+- `base_link`: the bottom of the Jetson casing, in the plate's pocket: `g_base_height` = 0.032 m above the table.
+  **Measured** with a ruler on 2026-12-07: the base 32 mm, the casing 100 mm, so the top of the casing is at 132 mm
+  (`BASE_HEIGHT_MM`; `CASING_HEIGHT_MM` is 100 mm); the vendor mounts it at 30 mm.
 - `tool0`: the flange, z axis pointing out of it (REP-103); `link6` turned by `flange_yaw` (-45°) so x and y follow
   the flange's hole grid.
 - `tcp`: on the z axis of `tool0`, at `tcp_length` = 0.130 m (from `TOOL_LENGTH_MM`: flange to the tip of the closed
@@ -189,9 +189,8 @@ Tick them here as they are measured and update the URDF and the tables above. `b
 against the real arm (Gazebo on this shell's `ROS_DOMAIN_ID`, e.g. 27; the real arm on 22):
 `ros2 run braco_simulation sim_to_real.py directions | fk | velocity`.
 
-- [ ] **Lab bench** (partly done): the tables' size and height, the arm's place on the table and the pedestal's
-  footprint are measured: [braco_mission](../../ros2_ws/src/braco_mission/README.md#the-bench-and-the-spots).
-  Still to confirm: the pedestal's height (`g_base_height`, 30 mm; a ruler gave 32 mm on 2026-12-07, inside the error).
+- [x] **Lab bench**: the tables' size and height, the arm's place on the table and the pedestal's footprint and
+  height (32 mm) are measured: [braco_mission](../../ros2_ws/src/braco_mission/README.md#the-bench-and-the-spots).
 - [x] **Velocity** of each joint (`sim_to_real.py velocity`): each joint across a known range at speeds 25/50/75/100,
   timed from `/joint_states`. Results in "Limits" above; `joint_velocity` per joint in `mycobot_280.urdf.xacro`.
 - [x] **Effort**: no datasheet published; approximation from the rated payload (see "Limits"), marked as such.
