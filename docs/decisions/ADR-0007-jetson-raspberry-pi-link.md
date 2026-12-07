@@ -30,7 +30,7 @@ the gigabit both boards support.
 
 Measured 2026-12-03 and 2026-12-04: Jetson Nano with the `real` container running and the arm not moving, Raspberry
 Pi 5 (16 GB, Debian 13), cable at 100 Mb/s, Fast DDS 3.6.2 (`rmw_fastrtps_cpp`), domain 22, reliable QoS. Round trip
-Pi → Jetson → Pi, timed on the Pi's clock. Jitter is p99 − p50.
+Pi → Jetson → Pi, timed on the Pi's clock. p99 − p50 is the spread of the slow tail.
 
 | Path | 200 B at 50 Hz, 1000 messages: p50 / p99 / max | 100 KB at 10 Hz, 300 messages: p50 / p99 | Lost |
 |---|---|---|---|
@@ -43,24 +43,24 @@ arrived at 18.8 Hz on the Pi while the Jetson saw 18.7 Hz.
 
 Each option was also measured on 2026-12-07: Raspberry Pi 5 ↔ Jetson Nano over the cable, idle, 64 B and 1024 B at
 50 Hz, 3000 messages (60 s) per run, 3 runs per payload and QoS (reliable and best effort), so 12 runs per option.
-Round trip timed on the Pi's clock. Values are the median over the runs, except max and lost, which are over all runs.
+Round trip timed on the Pi's clock. Each value is the median over the runs; max and lost are over all runs.
 A raw UDP echo with no ROS 2 is the baseline.
 
-| Option | p50 | p99 | Jitter (p99 − p50) | Max | Lost | First reply |
+| Option | Median (p50) | p99 | Std dev (σ) | Max | Lost | First reply |
 |---|---|---|---|---|---|---|
-| Raw UDP (baseline, 6 runs) | 1.23 ms | 2.97 ms | 1.77 ms | 13.15 ms | 0 | < 0.01 s |
-| **Fast DDS** | **3.62 ms** | **6.81 ms** | **3.06 ms** | 14.73 ms | 0 | 0.01–0.05 s |
-| Cyclone DDS | 3.44 ms | 6.53 ms | 3.07 ms | 13.46 ms | 0 | < 0.01 s |
-| Fast DDS discovery server | 3.59 ms | 6.70 ms | 3.11 ms | 19.47 ms | 0 | 0.50–0.93 s |
-| `ROS_STATIC_PEERS` | 3.76 ms | 6.87 ms | 3.10 ms | 326.06 ms | 21 of 36000 | 0.01–0.71 s |
-| `rmw_zenoh_cpp` | 4.66 ms | 8.28 ms | 3.63 ms | 17.59 ms | 0 | 0.01 s |
+| Raw UDP (baseline, 6 runs) | 1.23 ms | 2.97 ms | 0.35 ms | 13.15 ms | 0 | < 0.01 s |
+| **Fast DDS** | **3.62 ms** | **6.81 ms** | **0.78 ms** | 14.73 ms | 0 | 0.01–0.05 s |
+| Cyclone DDS | 3.44 ms | 6.53 ms | 0.64 ms | 13.46 ms | 0 | < 0.01 s |
+| Fast DDS discovery server | 3.59 ms | 6.70 ms | 0.74 ms | 19.47 ms | 0 | 0.50–0.93 s |
+| `ROS_STATIC_PEERS` | 3.76 ms | 6.87 ms | 0.76 ms | 326.06 ms | 21 of 36000 | 0.01–0.71 s |
+| `rmw_zenoh_cpp` | 4.66 ms | 8.28 ms | 0.83 ms | 17.59 ms | 0 | 0.01 s |
 
 ROS 2 adds about 2.4 ms to the round trip whatever the RMW. Payload size and QoS made no difference at these sizes.
 With static peers, 6 of 12 runs had a stall of 300 ms or more, and all 21 lost messages were best effort.
 
 | Option | Config | Pros | Cons |
 |---|---|---|---|
-| **Fast DDS, Pi on the cable only** | `FASTDDS_DEFAULT_PROFILES_FILE` → [fastdds-pi-cable.xml](../../docker/config/fastdds-pi-cable.xml) on the Pi: UDPv4 on `eth0` with the netmask filter, plus SHM. Jetson and PCs on the default | Already the RMW on every machine and shipped with ROS 2; no extra process; one copy of each packet; lowest jitter measured | No DDS between a PC and the Pi; the profile must be passed to every container on the Pi |
+| **Fast DDS, Pi on the cable only** | `FASTDDS_DEFAULT_PROFILES_FILE` → [fastdds-pi-cable.xml](../../docker/config/fastdds-pi-cable.xml) on the Pi: UDPv4 on `eth0` with the netmask filter, plus SHM. Jetson and PCs on the default | Already the RMW on every machine and shipped with ROS 2; no extra process; one copy of each packet; smallest p99 − p50 spread measured | No DDS between a PC and the Pi; the profile must be passed to every container on the Pi |
 | Fast DDS default on both interfaces | Nothing to set | Zero config; p50 slightly lower | Every packet sent twice (2759 from the Pi's cable address, 2755 from its Wi-Fi address in 40 s); doubles the load on the Wi-Fi |
 | Fast DDS over the Wi-Fi only | Profile with `wlan0` in the allowlist | The PCs see the Pi | About 2× the latency and 3× the worst case of the cable; shares the school network |
 | `rmw_zenoh_cpp` | `RMW_IMPLEMENTATION=rmw_zenoh_cpp` on every machine, `zenohd` running | Routes across networks, bridges PC ↔ Pi | Every machine changes RMW; `zenohd` must be running or nothing is discovered; p50 about 1 ms higher than Fast DDS |
@@ -72,7 +72,7 @@ With static peers, 6 of 12 runs had a stall of 300 ms or more, and all 21 lost m
 ## Decision
 
 **Fast DDS with the Pi limited to the cable by its profile**, because it is already the RMW on every machine, it
-needs no extra process, and it sends each packet once with the lowest jitter measured.
+needs no extra process, and it sends each packet once with the smallest p99 − p50 spread measured.
 
 ### Node placement
 
@@ -145,9 +145,9 @@ Mb/s, while raw `rgb8` at that size and rate would be about 110 Mb/s, more than 
 
 ## Confirmation
 
-- Round trip on the cable, 200 B at 50 Hz: p50 3.11 ms, jitter (p99 − p50) 3.00 ms, 0 lost; over the Wi-Fi the jitter
+- Round trip on the cable, 200 B at 50 Hz: p50 3.11 ms, p99 − p50 3.00 ms, 0 lost; over the Wi-Fi p99 − p50
   is 5.07 ms (setup and full table in [Options](#options))
-- RMW comparison on the cable, 2026-12-07: Fast DDS p50 3.62 ms, jitter 3.06 ms, 0 lost in 36000; no other RMW
+- RMW comparison on the cable, 2026-12-07: Fast DDS median 3.62 ms, std dev 0.78 ms, 0 lost in 36000; no other RMW
   does better by more than noise (full table in [Options](#options))
 - `/joint_states` from the real arm: 18.7 Hz on the Jetson, 18.8 Hz on the Pi, so the cable loses nothing
 - Follow-up, not measured yet: `/joint_states` rate on the Pi during a MoveIt goal and with the Pi's CPU under
