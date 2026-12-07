@@ -171,8 +171,8 @@ Before the profile (2026-12-03, every machine on the default), all six direction
 
 - **No DDS between a PC and the Pi.** Nothing on the Pi needs it today. When nodes on the Pi (MoveIt) must be seen from a
   PC (RViz), one of these is needed: a switch that puts the PC on the cable, or the Jetson routing between the Wi-Fi
-  and the cable (IP forwarding, a firewall rule, and a route on each PC). Not decided yet: it belongs to the decision on
-  how the Jetson and the Pi talk.
+  and the cable (IP forwarding, a firewall rule, and a route on each PC). Not decided yet: the options are compared in
+  [ADR-0007](../decisions/ADR-0007-jetson-raspberry-pi-link.md#pc--pi).
 - **The cable runs at 100 Mb/s.** The Jetson advertises 1000baseT/Full and the Pi 5 has gigabit Ethernet, so the cable
   is the likely limit (only two pairs wired, or a damaged pair). Enough for `/joint_states` and trajectories; to check
   with another cable before camera images cross the link.
