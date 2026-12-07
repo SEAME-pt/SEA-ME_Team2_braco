@@ -2,7 +2,7 @@
 
 How the braco software is built today: layers, nodes, topics, packages and deployment. If the code and this document disagree, the code wins. CPU and memory: [resources.md](resources.md). Timing: [timing-budget.md](timing-budget.md).
 
-Last checked against the code: **2026-12-03**.
+Last checked against the code: **2026-12-07**.
 
 **Contents:** [Principles](#1-principles) · [Layers](#2-layers) · [Nodes and devices](#3-nodes-and-devices) · [Topics and services](#4-topics-and-services) · [Control of the arm](#5-control-of-the-arm) · [Packages](#6-packages) · [Deployment](#7-deployment) · [Launch and parameters](#8-launch-and-parameters) · [MoveIt 2, simulation and the real arm](#9-moveit-2-simulation-and-the-real-arm) · [Status](#10-status) · [Changing the architecture](#11-changing-the-architecture)
 
@@ -34,6 +34,8 @@ Each layer talks only to the one below it. Layers 1–2 are identical in simulat
 | **4 Servo controller** | Drives the servo bus | Atom (ESP32, firmware 7.3) | Gazebo physics |
 | **5 Sensors and actuators** | What moves and senses | 6 servos, gripper; camera, joystick, LCD1602 wired to the Jetson | simulated `joint1..joint6`, gripper, wrist camera |
 
+Target, per [ADR-0007](../decisions/ADR-0007-jetson-raspberry-pi-link.md), not built yet: on the real arm, layer 1 splits across two machines. `move_group`, `braco_mission` and `braco_web` run on the Raspberry Pi 5; `joystick_teleop` and `temperature_monitor` stay on the Jetson. Layer 2 crosses the Jetson ↔ Pi cable with Fast DDS, the Pi limited to the cable.
+
 ---
 
 ## 3. Nodes and devices
@@ -62,6 +64,15 @@ A motion command passes the `arm_driver` gates in order:
 2. **Rest mode** refuses motion.
 3. **Owner:** motion from anyone but the control owner is ignored.
 4. **Watchdog:** 300 ms without commands stops the arm.
+
+**Target, per [ADR-0007](../decisions/ADR-0007-jetson-raspberry-pi-link.md), not built yet:** two machines on the real arm, joined by a cable.
+
+| Machine | Nodes |
+|---|---|
+| Jetson Nano | `arm_driver`, `ros2_control_node` + `arm_controller`, `robot_state_publisher`, `temperature_monitor`, `joystick_teleop` |
+| Raspberry Pi 5 | `move_group`, `braco_mission`, `braco_web` |
+
+`camera` is not placed yet. The 100 Hz `/arm/command` from `ros2_control_node` stays on the Jetson; the trajectory action, `/joint_states`, `/tf` and the `/arm/*` topics and services cross the cable.
 
 An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-control-of-the-arm)).
 
@@ -185,6 +196,7 @@ braco_camera braco_hardware braco_description ◄┄ braco_simulation, braco_mov
 
 - Same image family (ROS 2 Lyrical, Ubuntu 26.04) and workspace on both machines. `dev` builds; the system container runs what was built.
 - **Heavy work stays on the PC:** MoveIt 2 and the mission run there and reach the arm over DDS.
+- **Target, per [ADR-0007](../decisions/ADR-0007-jetson-raspberry-pi-link.md), not built yet:** a third column, the Raspberry Pi 5 on the arm, joined to the Jetson by a cable ([network.md](../hardware/network.md)). It runs `move_group`, `braco_mission` and `braco_web` on domain 22, in an arm64 image without Gazebo, with every container using the cable-only Fast DDS profile. No Pi image or compose profile exists yet.
 - `make up` starts the system container. If the launch ends, the container stops. `make web` starts the page in the running container.
 - **Park before stop (Jetson):** a stopped `arm_driver` only stops the arm, so the servos (own supply) stay on, holding the pose, with no temperature watch. `make down`, `restart`, `re`, `fclean`, `make up` after a rebuild and `braco.service` run `park` before the `real` container stops (`PARK=0` skips it). A failed park (STOP latched) ends the `make` command with the system still running; `braco.service` stops anyway. Not covered: a plain `docker stop` and a crash of `arm_driver`.
 - Each PC uses its teammate's domain (`PC_ROS_DOMAIN_ID`, set by `make setup` from the GitHub login, see the
@@ -302,6 +314,7 @@ Real arm (ADR-0004): move_group on the PC, the arm on the Jetson, both on domain
 
 **Pending:**
 - `braco_mission` beyond `move_to_pose` and `move_cartesian`: the mission state machine
+- The Jetson / Raspberry Pi split ([ADR-0007](../decisions/ADR-0007-jetson-raspberry-pi-link.md)): Pi image, compose profile, bringup per machine, a link-loss guard on the Jetson
 
 ---
 
