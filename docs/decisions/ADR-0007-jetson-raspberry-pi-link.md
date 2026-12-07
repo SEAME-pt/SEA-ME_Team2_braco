@@ -1,0 +1,123 @@
+---
+status: proposed
+date: 2026-12-05
+deciders: all
+---
+
+# The Jetson and the Raspberry Pi talk Fast DDS over the cable, with the Pi limited to the cable
+
+## Context
+
+The arm now has two computers joined by an Ethernet cable: the Jetson Nano, which owns the serial port, the LCD and
+the joystick, and the Raspberry Pi 5, which has the CPU for MoveIt. Both are also on the school Wi-Fi, and so are the
+team PCs. With Fast DDS's default profile, the two boards sent each other every packet twice, once over the cable and
+once over the Wi-Fi ([network.md](../hardware/network.md#ros-2-across-the-machines)). The cable runs at 100 Mb/s, not
+the gigabit both boards support.
+
+**Question:** how do the Jetson and the Pi exchange ROS 2 traffic, and which nodes run on each?
+
+## Drivers
+
+- One owner per device: the serial port, the LCD and the joystick are wired to the Jetson
+- Safety next to the hardware: STOP and the latch stay in `arm_driver` ([ADR-0005](ADR-0005-stop-latch.md))
+- `/joint_states` reaches the Pi at the rate the Jetson publishes it, with no loss
+- MoveIt's CPU load runs on the Pi, not on the Jetson Nano
+- No traffic sent twice over two interfaces
+- A teammate's PC can still see the arm (RViz, the web page)
+- No extra process that must be running for the link to work
+
+## Options
+
+Measured 2026-12-03 and 2026-12-04: Jetson Nano with the `real` container running and the arm not moving, Raspberry
+Pi 5 (16 GB, Debian 13), cable at 100 Mb/s, Fast DDS 3.6.2 (`rmw_fastrtps_cpp`), domain 22, reliable QoS. Round trip
+Pi → Jetson → Pi, timed on the Pi's clock. Jitter is p99 − p50.
+
+| Path | 200 B at 50 Hz, 1000 messages: p50 / p99 / max | 100 KB at 10 Hz, 300 messages: p50 / p99 | Lost |
+|---|---|---|---|
+| Cable only (Pi profile) | **3.11** / 6.11 / 8.26 ms | **20.66** / 26.31 ms | 0 |
+| Wi-Fi only | 5.49 / 10.56 / 20.67 ms | 31.35 / 44.54 ms | 0 |
+| Both interfaces (Fast DDS default) | 2.71 / 6.64 / 9.10 ms | not measured | 0 |
+
+Most of the 100 KB round trip is the wire: 2 × 100 KB at 100 Mb/s is about 16 ms. `/joint_states` from the real arm
+arrived at 18.8 Hz on the Pi while the Jetson saw 18.7 Hz.
+
+| Option | Config | Pros | Cons |
+|---|---|---|---|
+| **Fast DDS, Pi on the cable only** | `FASTDDS_DEFAULT_PROFILES_FILE` → [fastdds-pi-cable.xml](../../docker/config/fastdds-pi-cable.xml) on the Pi: UDPv4 on `eth0` with the netmask filter, plus SHM. Jetson and PCs on the default | Already the RMW on every machine and shipped with ROS 2; no extra process; one copy of each packet; lowest jitter measured | No DDS between a PC and the Pi; the profile must be passed to every container on the Pi |
+| Fast DDS default on both interfaces | Nothing to set | Zero config; p50 slightly lower | Every packet sent twice (2759 from the Pi's cable address, 2755 from its Wi-Fi address in 40 s); doubles the load on the Wi-Fi |
+| Fast DDS over the Wi-Fi only | Profile with `wlan0` in the allowlist | The PCs see the Pi | About 2× the latency and 3× the worst case of the cable; shares the school network |
+| `rmw_zenoh_cpp` | `RMW_IMPLEMENTATION=rmw_zenoh_cpp` on every machine, `zenohd` running | Routes across networks, bridges PC ↔ Pi | Every machine changes RMW; `zenohd` must be running or nothing is discovered. Not measured |
+| Fast DDS discovery server | `ROS_DISCOVERY_SERVER=JETSON_CABLE_ADDR:11811`, server on the Jetson | No multicast | A server process that must be running; the Wi-Fi duplicate stays unless also profiled. Not measured |
+| `ROS_STATIC_PEERS` | `ROS_STATIC_PEERS=JETSON_CABLE_ADDR` / `PI_CABLE_ADDR` | No multicast | Only adds peers: does not stop the Wi-Fi copy. Not measured |
+| Custom socket bridge | Own TCP/UDP node on each board | Full control | Code to write and test; re-does what DDS gives. Not measured |
+
+## Decision
+
+**Fast DDS with the Pi limited to the cable by its profile**, because it is already the RMW on every machine, it
+needs no extra process, and it sends each packet once with the lowest jitter measured.
+
+### Node placement
+
+| Machine | Nodes | Why |
+|---|---|---|
+| Jetson Nano | `arm_driver`, `ros2_control_node` + `arm_controller`, `robot_state_publisher`, `temperature_monitor`, `joystick_teleop` | The serial port, the LCD and the joystick are wired to it; safety stays next to the hardware |
+| Raspberry Pi 5 | `move_group`, mission, `braco_web` | The operator machine: planning CPU and the web page |
+
+The 100 Hz `/arm/command` stays inside the Jetson. What crosses the cable:
+
+| Interface | Kind | Direction |
+|---|---|---|
+| `/arm_controller/follow_joint_trajectory` | action | Pi → Jetson |
+| `/joint_states`, `/tf`, `/tf_static` | topics | Jetson → Pi |
+| `/arm/stopped`, `/arm/control_owner` | topics | Jetson → Pi |
+| `/arm/command` STOP and HALT from `braco_web` | topic | Pi → Jetson |
+| `/arm/take_control`, `/arm/release_stop`, `/arm/power_on`, `/arm/release_servos`, `/arm/set_gripper`, `/arm/set_read_only` | services | Pi → Jetson |
+
+### PC ↔ Pi
+
+The Pi's profile leaves a PC with no DDS path to the Pi. Options:
+
+| Option | Pros | Cons |
+|---|---|---|
+| Web only: a browser on the PC opens `braco_web` on the Pi over the Wi-Fi | No DDS change; already how the arm is operated | No RViz on the PC for MoveIt on the Pi |
+| The Jetson routes between the Wi-Fi and the cable | PCs reach the Pi over DDS | IP forwarding and a firewall rule on the Jetson, a route on each PC; multicast discovery does not cross a router, so static peers too |
+| `zenohd` bridges both networks | Discovery across networks | A router process that must be running; every machine moves to Zenoh |
+| A switch puts the PC on the cable | Plain DDS, no routing | Extra hardware; the PC must be next to the arm |
+
+To be chosen after the check in the [Confirmation](#confirmation) section.
+
+### Safety when the cable drops
+
+Not built here; input for the link-loss work.
+
+- `arm_controller` on the Jetson finishes the trajectory it has, with no one watching from the Pi.
+- A STOP from `braco_web` on the Pi cannot reach `arm_driver`. The joystick on the Jetson still can.
+- `move_group` sees stale `/joint_states` and may plan from a wrong start.
+- Proposal: a guard on the Jetson that latches STOP ([ADR-0005](ADR-0005-stop-latch.md)) when the Pi is lost
+  for longer than a set time, released only by a person.
+
+## Consequences
+
+- ✅ One copy of each packet; the Wi-Fi carries none of the Jetson ↔ Pi traffic
+- ✅ The 100 Hz command loop and STOP stay on the Jetson, next to the serial port
+- ✅ No new process and no new RMW
+- ❌ No DDS between a PC and the Pi until the PC ↔ Pi option is chosen
+- ❌ Every container on the Pi needs `FASTDDS_DEFAULT_PROFILES_FILE`
+- ⚠️ A cable drop leaves the arm without the Pi's STOP until a link-loss guard exists
+- ⚠️ 100 Mb/s: a 100 KB message already costs about 16 ms of wire time per round trip
+
+## Confirmation
+
+- Round trip and `/joint_states` rate on the cable: the numbers in [Options](#options)
+- Not measured yet: `/joint_states` rate on the Pi during a MoveIt goal and with the Pi's CPU under `stress-ng`
+- Not measured yet: unplug and replug the cable, what the arm and the nodes do, and the time until `/joint_states` is
+  back on the Pi
+- Not checked yet: a browser on a PC drives `braco_web` on the Pi over the Wi-Fi
+
+## Links
+
+- [ADR-0001](ADR-0001-ros2-in-docker-on-jetson-nano.md), [ADR-0002](ADR-0002-unique-control.md),
+  [ADR-0004](ADR-0004-trajectories-through-arm-driver.md), [ADR-0005](ADR-0005-stop-latch.md)
+- [network.md](../hardware/network.md), [timing-budget.md](../architecture/timing-budget.md),
+  [resources.md](../architecture/resources.md)
+- Revisit if: a gigabit cable is fitted (re-measure), or camera images must cross the cable
