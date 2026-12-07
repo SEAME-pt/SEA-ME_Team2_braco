@@ -11,6 +11,7 @@ import types
 
 import fault_probe
 import pytest
+import serial_capture
 import serial_rtt
 from stats import (
     interval_stats,
@@ -383,3 +384,72 @@ def test_joint_moved_watches_one_joint_only():
     assert not fault_probe.joint_moved(start, wobble, 1)
     assert fault_probe.joint_moved(start, [math.radians(1.0)] + [0.0] * 5, 1)
     assert fault_probe.joint_moved(start, [0.0, 0.0, math.radians(-2.0), 0, 0, 0], 3)
+
+
+# ---- serial_capture: framing of the arm's bytes and the verdict on temperature replies ----
+
+
+def temps_frame(data):
+    return (
+        bytes([0xFE, 0xFE, len(data) + 2, serial_capture.GET_SERVO_TEMPS]) + bytes(data) + b'\xfa'
+    )
+
+
+def test_capture_splits_frames_junk_and_an_unfinished_tail():
+    other = bytes([0xFE, 0xFE, 0x03, 0x2B, 0x01, 0xFA])  # a reply to another command
+    buf = b'\x00\x13' + temps_frame([30] * 6) + other + b'\xfe\xfe\x08\xe5\x1e'
+    frames, junk, rest = serial_capture.split_frames(buf)
+    assert frames == [(0xE5, bytes([30] * 6)), (0x2B, b'\x01')]
+    assert junk == b'\x00\x13'
+    assert rest == b'\xfe\xfe\x08\xe5\x1e'
+
+
+def test_capture_a_header_that_never_closes_is_junk():
+    broken = bytes([0xFE, 0xFE, 0x08, 0xE5, 30, 30, 30, 30, 30, 30, 0x00])  # no footer
+    frames, junk, _ = serial_capture.split_frames(broken + temps_frame([31] * 6))
+    assert frames == [(0xE5, bytes([31] * 6))]
+    assert junk.startswith(b'\xfe')
+    _, junk, _ = serial_capture.split_frames(b'\xfe\xfe\x01\xe5\xfa')  # length below 2
+    assert junk
+
+
+def test_capture_decodes_one_and_two_byte_formats():
+    assert serial_capture.decode_temps(bytes([30, 31, 32, 33, 34, 35])) == [30, 31, 32, 33, 34, 35]
+    wide = b''.join(v.to_bytes(2, 'big', signed=True) for v in (40, 41, -2, 43, 44, 300))
+    assert serial_capture.decode_temps(wide) == [40, 41, -2, 43, 44, 300]
+    assert serial_capture.decode_temps(b'\x01\x02') is None
+
+
+def test_capture_verdicts():
+    good = [40, 41, 42, 43, 44, 45]
+    assert serial_capture.classify(good, None) == 'ok'
+    assert serial_capture.classify(None, None) == 'unknown-format'
+    assert serial_capture.classify([40, 0, 42, 43, 44, 45], good) == 'implausible J2=0 no-answer'
+    # 45 = 0b0101101, 173 = 0b10101101: one bit apart
+    assert serial_capture.classify([40, 41, 42, 43, 44, 173], good) == (
+        'implausible J6=173 flip(was 45)'
+    )
+    assert serial_capture.classify([40, 41, 42, 43, 44, 200], good) == 'implausible J6=200'
+    assert serial_capture.classify([40, 41, 42, 43, 44, 173], None) == 'implausible J6=173'
+
+
+class Lines:
+    def __init__(self):
+        self.lines = []
+
+    def write(self, text):
+        self.lines.append(text)
+
+
+def test_capture_logs_temperature_replies_and_counts_them():
+    out = Lines()
+    cap = serial_capture.Capture(out)
+    stream = b'\x55' + temps_frame([40] * 6) + temps_frame([40, 40, 40, 40, 40, 168])
+    cap.feed(stream[:7], '1.000')  # a frame split across two reads
+    cap.feed(stream[7:], '1.001')
+    cap.feed(temps_frame([1, 2, 3]), '1.002')
+    assert out.lines[0] == '1.000\tjunk\t55\n'
+    assert out.lines[1] == '1.001\tok\t28 28 28 28 28 28\n'
+    assert out.lines[2].startswith('1.001\timplausible J6=168 flip(was 40)\t')
+    assert out.lines[3].startswith('1.002\tunknown-format\t')
+    assert cap.summary() == ('summary\treplies=3 ok=1 implausible=1 unknown-format=1 junk=1')

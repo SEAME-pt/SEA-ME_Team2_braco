@@ -23,16 +23,20 @@
 //   LCD1602 on I2C, same screens and colours as temps_lcd:
 //     |1:31  2:33  3:35|      normal (green), warm (yellow)
 //     |4:41  5:38  6:30|
-//     |REST: SERVO HOT |      a servo at TEMP_HOT_C or above (red): the arm was put to rest
+//     |REST: SERVO HOT |      a servo confirmed hot (red): the arm was put to rest
 //     |J4 66 C cooling |      (|SERVO HOT! J4| / |66 C - rest arm| with auto_rest_on_hot false)
 //   With no fresh data for stale_timeout_s the LCD shows "NO FEEDBACK".
 //
-// Auto rest (docs/decisions/ADR-0003-rest-per-temp.md): the first hot reading of an episode runs
-// park (fold the arm, release the joints so the servos cool, rest mode on), once; the episode
-// ends when every joint is below AutoRest::REARM_BELOW_C (60 C, hysteresis: a servo hovering at
-// 64/65 C is not parked again on every crossing). With park_on_hot false, or if park cannot run or
-// fails, it only calls /arm/set_read_only true. Leaving rest is manual (make resume): the
-// monitor never does it.
+// Hot is confirmed per joint (AutoRest): two plausible readings in a row at TEMP_HOT_C or above on
+// the same joint. A single hot reading is shown with its value at Warm and, when the next reading
+// does not confirm it, logged as a discarded spike; an invalid reading starts the count again.
+//
+// Auto rest (docs/decisions/ADR-0003-rest-per-temp.md): the first confirmed hot joint of an
+// episode runs park (fold the arm, release the joints so the servos cool, rest mode on), once;
+// the episode ends when every joint is below AutoRest::REARM_BELOW_C (60 C, hysteresis: a servo
+// hovering at 64/65 C is not parked again on every crossing). With park_on_hot false, or if park
+// cannot run or fails, it only calls /arm/set_read_only true. Leaving rest is manual
+// (make resume): the monitor never does it.
 
 #ifndef BRACO_DRIVER__TEMPERATURE_MONITOR_HPP_
 #define BRACO_DRIVER__TEMPERATURE_MONITOR_HPP_
@@ -74,7 +78,10 @@ private:
   // Rest mode only (arm_driver stops the arm and refuses motion until make resume).
   void requestRestMode(int joint, int celsius);
   void checkStale();
-  // The LCD shows "NO FEEDBACK / check arm power"; /diagnostics reports STALE.
+  // Log the unconfirmed hot readings AutoRest just dropped.
+  void logDiscarded();
+  // The LCD shows "NO FEEDBACK / check arm power"; /diagnostics reports STALE. A pending hot
+  // confirmation starts again.
   void showNoFeedback(const char * why);
 
   ui::LcdDisplay lcd_;
