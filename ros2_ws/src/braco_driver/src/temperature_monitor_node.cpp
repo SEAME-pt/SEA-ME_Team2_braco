@@ -91,21 +91,26 @@ TemperatureMonitor::TemperatureMonitor(const rclcpp::NodeOptions & options)
 void TemperatureMonitor::onTemps(const ServoTemperatures & msg)
 {
   last_msg_ = std::chrono::steady_clock::now();
-  if (!msg.valid) {
-    showNoFeedback("the arm did not answer the temperature read");
-    return;
-  }
-
-  // The same check as MyCobot280::checkTemps(): the hottest joint sets the level
   mycobot::ServoTemps temps{};
   for (size_t j = 0; j < temps.size(); ++j) {
     temps[j] = msg.celsius[j];
   }
-  const auto check = mycobot::evaluateTemps(temps);
-  const auto level = check.level;
-  const int hottest = check.hottestJoint - 1;
+  if (!msg.valid) {
+    showNoFeedback("no valid temperature reading from the arm");
+    return;
+  }
+  if (!mycobot::plausibleTemps(temps)) {   // arm_driver already refuses these: not trusted here
+    showNoFeedback("implausible temperature reading from the arm");
+    return;
+  }
 
-  if (auto_rest_on_hot_ && auto_rest_.update(temps[hottest])) {
+  // Hot only once confirmed on one joint (AutoRest): a lone spike is shown at Warm
+  const bool rest_now = auto_rest_.update(temps);
+  logDiscarded();
+  const auto level = auto_rest_.level();
+  const int hottest = auto_rest_.hottestJoint() - 1;
+
+  if (auto_rest_on_hot_ && rest_now) {
     requestRest(hottest + 1, temps[hottest]);
   }
 
@@ -119,12 +124,15 @@ void TemperatureMonitor::onTemps(const ServoTemperatures & msg)
   diagnostic_msgs::msg::DiagnosticArray diag;
   diag.header.stamp = msg.header.stamp;
   for (size_t j = 0; j < temps.size(); ++j) {
-    const auto joint_level = mycobot::MyCobot280::tempLevel(temps[j]);
+    const auto joint_level = auto_rest_.jointLevel(j);
     DiagnosticStatus s;
     s.name = "mycobot: J" + std::to_string(j + 1) + " servo temperature";
     s.hardware_id = "mycobot280";
     s.level = diagLevel(joint_level);
     s.message = std::to_string(temps[j]) + " C (" + levelName(joint_level) + ")";
+    if (temps[j] >= mycobot::TEMP_HOT_C && joint_level != mycobot::TempLevel::Hot) {
+      s.message += ", hot reading not confirmed yet";
+    }
     diagnostic_msgs::msg::KeyValue kv;
     kv.key = "celsius";
     kv.value = std::to_string(temps[j]);
@@ -146,6 +154,18 @@ void TemperatureMonitor::onTemps(const ServoTemperatures & msg)
   }
   last_level_ = level;
   had_data_ = true;
+}
+
+void TemperatureMonitor::logDiscarded()
+{
+  const auto & discarded = auto_rest_.discarded();
+  for (size_t j = 0; j < discarded.size(); ++j) {
+    if (discarded[j] != 0) {
+      RCLCPP_WARN(
+        get_logger(), "servo J%zu read %d C once, not confirmed by the next reading: "
+        "spike discarded", j + 1, discarded[j]);
+    }
+  }
 }
 
 void TemperatureMonitor::requestRest(int joint, int celsius)
@@ -234,6 +254,8 @@ void TemperatureMonitor::checkStale()
 
 void TemperatureMonitor::showNoFeedback(const char * why)
 {
+  auto_rest_.invalid();   // hot readings before this one are no longer in a row
+  logDiscarded();
   if (had_data_ || !warned_) {
     RCLCPP_WARN(get_logger(), "%s", why);
     warned_ = true;

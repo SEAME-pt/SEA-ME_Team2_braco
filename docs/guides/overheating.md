@@ -7,8 +7,9 @@
 | Case | Temperature | What the arm does | What you do |
 |---|---|---|---|
 | **Warm** | 55 °C to 64 °C | Keeps working; the LCD warns | Park it yourself (step 1) |
-| **Hot** | 65 °C or more | **Parks by itself** and enters rest; the LCD shows `REST: SERVO HOT` | Skip step 1 |
+| **Hot** | 65 °C or more on two readings in a row (about 2 s) | **Parks by itself** and enters rest; the LCD shows `REST: SERVO HOT` | Skip step 1 |
 
+- **A single hot reading** shows its value at the warm level and does nothing: the temperature reply has no checksum, so one reading can be a corrupted byte ([ADR-0003](../decisions/ADR-0003-rest-per-temp.md)).
 - **Rest mode:** the arm does not move, but it keeps reading the temperatures, so you can watch it cool down.
 - **The arm never leaves rest by itself:** you decide when it is cool (step 3).
 

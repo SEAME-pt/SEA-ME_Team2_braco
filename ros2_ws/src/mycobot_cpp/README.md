@@ -12,6 +12,11 @@ publishes no topics.
 | `display.hpp` | `ui::TerminalDisplay`: full-screen terminal status |
 | `teleop_logic.hpp` | Jogging logic shared by `joystick_teleop`, `joystick_all_joints` and `joystick_display`; tested in `braco_teleop/test/` |
 
+**Servo temperatures:** `getTemps()` returns a `TempReading`: `Ok`, `NoReply` or `Implausible` (an unknown
+format, or a joint outside `TEMP_PLAUSIBLE_MIN_C`..`TEMP_PLAUSIBLE_MAX_C`, 1–99 °C; 0 is a servo that did not
+answer), plus the reply's raw bytes for the log (`hexBytes()`). The reply has no checksum, so one wrong byte is
+refused instead of read as a hot servo. `checkTemps()` gives a level only for an `Ok` reading.
+
 The URDF (`braco_description`) and `braco_moveit_config/config/joint_limits.yaml` must keep their joint limits equal
 to `JOINT_LIMITS`; their tests fail otherwise.
 

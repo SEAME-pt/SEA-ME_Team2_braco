@@ -143,6 +143,34 @@ constexpr double VOLTAGE_STEP_V = 0.1;
 constexpr int TEMP_WARM_C = 55;  // getting warm: let the arm rest soon
 constexpr int TEMP_HOT_C = 65;   // close to the servos' own protection
 
+// A reading is plausible only if every joint is in this range. 0 means a servo that did not
+// answer; anything above 99 C is past the servos' own protection, so it is a corrupted frame
+// (the reply has no checksum), not a real temperature. One joint outside makes the whole
+// reading invalid: a byte that is wrong may have shifted the others.
+constexpr int TEMP_PLAUSIBLE_MIN_C = 1;
+constexpr int TEMP_PLAUSIBLE_MAX_C = 99;
+static_assert(TEMP_HOT_C < TEMP_PLAUSIBLE_MAX_C, "a hot servo must be a plausible reading");
+
+// True if every joint of `temps` is within TEMP_PLAUSIBLE_MIN_C..TEMP_PLAUSIBLE_MAX_C.
+bool plausibleTemps(const ServoTemps& temps);
+
+// Outcome of one MyCobot280::getTemps().
+enum class TempRead {
+    Ok,           // a reply with six plausible temperatures
+    NoReply,      // no reply after all retries
+    Implausible,  // a reply, but in an unknown format or with a joint outside the plausible range
+};
+
+struct TempReading {
+    TempRead status = TempRead::NoReply;
+    ServoTemps temps{};        // the decoded values; all zero when the format is unknown
+    std::vector<uint8_t> raw;  // data bytes of the reply as received; empty with NoReply
+    bool ok() const { return status == TempRead::Ok; }
+};
+
+// Bytes as "1e 1f 20": for logging raw replies.
+std::string hexBytes(const std::vector<uint8_t>& bytes);
+
 enum class TempLevel { Normal, Warm, Hot };
 
 struct TempCheck {
@@ -240,14 +268,17 @@ public:
 
     // ---- Servo temperatures (read-only) -------------------------------------
     // Temperature of each joint's servo in deg C. Reading changes nothing.
-    // nullopt if the arm does not answer or the reply has an unknown format.
-    std::optional<ServoTemps> getTemps(int retries = 3);
+    // `status` tells a reply with plausible values (Ok) from no reply (NoReply) and from a reply
+    // that cannot be trusted (Implausible: unknown format or a joint outside the plausible
+    // range); `raw` keeps the reply's bytes for the log. Only retries when there is no reply.
+    TempReading getTemps(int retries = 3);
 
     // Supply voltage of each joint's servo in V. Reading changes nothing.
     // nullopt if the arm does not answer or the reply has an unknown format.
     std::optional<ServoVolts> getVoltages(int retries = 3);
 
-    // getTemps() plus the check against TEMP_WARM_C / TEMP_HOT_C.
+    // getTemps() plus the check against TEMP_WARM_C / TEMP_HOT_C; nullopt unless the reading
+    // is Ok.
     std::optional<TempCheck> checkTemps(int retries = 3);
 
     // Level of one temperature: Normal, Warm (>= TEMP_WARM_C), Hot (>= TEMP_HOT_C).

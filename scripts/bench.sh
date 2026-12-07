@@ -291,6 +291,7 @@ fi
 say "6. Simulated HOT servo (${HOT_C} C): the arm parks, releases the joints and rests"
 if ask "The arm will fold to the park pose by itself. Is the area clear?"; then
   ros service call /arm/set_read_only std_srvs/srv/SetBool "{data: false}" >/dev/null
+  # 10 readings/s on J4: hot needs two in a row on the same joint, so it is confirmed at once
   $EXEC timeout 45 ros2 topic pub -r 10 /arm/servo_temperatures braco_interfaces/msg/ServoTemperatures \
     "{celsius: [30, 30, 30, $HOT_C, 30, 30], valid: true}" >/dev/null 2>&1 &
   FAKE_PID=$!
@@ -307,8 +308,9 @@ if ask "The arm will fold to the park pose by itself. Is the area clear?"; then
     record FAIL "HOT: arm parked and joints released"
   fi
   stop_fake
-  # A fake still publishing next to arm_driver's real readings ends and restarts the hot episode:
-  # park again, rest back on. Section 7 needs a real reading below 60 C first.
+  # A fake still publishing next to arm_driver's real readings ends and restarts the hot episode
+  # (a real reading below 60 C ends it, the next two fakes confirm hot again): park again, rest
+  # back on. Section 7 needs a real reading below 60 C first.
   cool=""
   for _ in $(seq 1 5); do
     t=$(hottest)

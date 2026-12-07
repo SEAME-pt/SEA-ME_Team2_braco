@@ -66,8 +66,14 @@ Reads `/arm/servo_temperatures` (never the port), shows them on the LCD1602 (`/d
 `/diagnostics` per joint: normal, warm from 55 °C, hot from 65 °C. Shows "no feedback" when nothing arrives for
 `stale_timeout_s`.
 
-**Rest on overheat** ([ADR-0003](../../../docs/decisions/ADR-0003-rest-per-temp.md)): the first reading with a
-joint at 65 °C or above runs `park` (fold, release the joints so the servos cool, rest mode on; parameter
+**Hot is confirmed per joint:** two readings in a row at 65 °C or above on the same joint (about 2 s). A single hot
+reading is shown with its real value at the warm level and, if the next reading does not confirm it, logged as a
+discarded spike. An invalid reading (`valid: false`) starts the count again. `arm_driver` publishes a reading as
+invalid, with a WARN holding its raw bytes in hex, when any joint is outside 1–99 °C (the reply has no checksum);
+that does not count as a lost link.
+
+**Rest on overheat** ([ADR-0003](../../../docs/decisions/ADR-0003-rest-per-temp.md)): the first confirmed hot
+joint runs `park` (fold, release the joints so the servos cool, rest mode on; parameter
 `park_on_hot`, default `true`), once per episode (the episode ends when every joint is
 below 60 °C, so a reading that jitters around 65 °C does not park it again), logs it (if `park` cannot run or fails, it calls `/arm/set_read_only true` instead) and shows `REST: SERVO HOT` / `J4 66 C cooling` on the LCD. It never leaves rest mode:
 `make resume` does. Parameter `auto_rest_on_hot` (default `true`); the decision is `AutoRest`
