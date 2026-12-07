@@ -106,13 +106,29 @@ Not built here; input for the link-loss work.
 - ⚠️ A cable drop leaves the arm without the Pi's STOP until a link-loss guard exists
 - ⚠️ 100 Mb/s: a 100 KB message already costs about 16 ms of wire time per round trip
 
+### Notes for the Pi image
+
+- Built for arm64 without Gazebo: the Pi runs `move_group`, the mission and `braco_web`, never the simulation
+- Every container on the Pi sets `FASTDDS_DEFAULT_PROFILES_FILE` to
+  [fastdds-pi-cable.xml](../../docker/config/fastdds-pi-cable.xml) and runs with `ipc: host` for shared memory
+- Same environment as the Jetson: `ROS_DOMAIN_ID=22`, `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`,
+  `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`
+
+### Camera
+
+Not decided: where the camera node runs, and so whether images cross the cable. Camera bandwidth over the 100 Mb/s
+cable is not measured yet.
+
 ## Confirmation
 
-- Round trip and `/joint_states` rate on the cable: the numbers in [Options](#options)
-- Not measured yet: `/joint_states` rate on the Pi during a MoveIt goal and with the Pi's CPU under `stress-ng`
-- Not measured yet: unplug and replug the cable, what the arm and the nodes do, and the time until `/joint_states` is
-  back on the Pi
-- Not checked yet: a browser on a PC drives `braco_web` on the Pi over the Wi-Fi
+- Round trip on the cable, 200 B at 50 Hz: p50 3.11 ms, jitter (p99 − p50) 3.00 ms, 0 lost; over the Wi-Fi the jitter
+  is 5.07 ms (setup and full table in [Options](#options))
+- `/joint_states` from the real arm: 18.7 Hz on the Jetson, 18.8 Hz on the Pi, so the cable loses nothing
+- Follow-up, not measured yet: `/joint_states` rate on the Pi during a MoveIt goal and with the Pi's CPU under
+  `stress-ng`
+- Follow-up, not measured yet: unplug and replug the cable, what the arm and the nodes do, and the time until
+  `/joint_states` is back on the Pi
+- Follow-up, not checked yet: a browser on a PC drives `braco_web` on the Pi over the Wi-Fi
 
 ## Links
 
