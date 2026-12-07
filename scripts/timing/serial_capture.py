@@ -74,7 +74,7 @@ def split_frames(buf):
             junk.append(buf[i])  # no footer where the length says: not a frame
             i += 1
             continue
-        frames.append((buf[i + 3], bytes(buf[i + 4:footer])))
+        frames.append((buf[i + 3], bytes(buf[i + 4 : footer])))
         i = footer + 1
     return frames, bytes(junk), bytes(buf[i:])
 
@@ -84,7 +84,7 @@ def decode_temps(data):
     if len(data) == 6:
         return list(data)
     if len(data) == 12:
-        return [int.from_bytes(data[2 * j:2 * j + 2], 'big', signed=True) for j in range(6)]
+        return [int.from_bytes(data[2 * j : 2 * j + 2], 'big', signed=True) for j in range(6)]
     return None
 
 
