@@ -239,13 +239,13 @@ block ended upright 5 to 12 mm from the place pose (it slides a little between t
 ```bash
 make up SIM=1                                   # Gazebo + move_group, headless
 make shell                                      # then, in it: ros2 launch braco_mission move_to_pose.launch.py
-# The block at the pick pose: the robot's world frame is Gazebo's (0.07, 0.085, 0.75), the block's centre 20 mm up
-make run CMD='GZ_PARTITION=braco-sim ros2 run ros_gz_sim create -world lab_bench -name pick_block -x 0.27 -y 0.045 -z 0.77 \
+# The block at the pick pose: the robot's world frame is Gazebo's (0.090, 0.0875, 0.74), the block's centre 20 mm up
+make run CMD='GZ_PARTITION=braco-sim ros2 run ros_gz_sim create -world lab_bench -name pick_block -x 0.29 -y 0.0475 -z 0.76 \
   -file /ws/install/braco_simulation/share/braco_simulation/models/pick_block/model.sdf'
 make run CMD='ros2 action send_goal --feedback /pick_and_place braco_interfaces/action/PickAndPlace "{
   pick:  {header: {frame_id: world}, pose: {position: {x: 0.20, y: -0.04, z: 0.025}, orientation: {x: 1.0, w: 0.0}}},
   place: {header: {frame_id: world}, pose: {position: {x: 0.20, y: 0.08, z: 0.025}, orientation: {x: 1.0, w: 0.0}}}}"'
-make run CMD='GZ_PARTITION=braco-sim gz model -m pick_block -p'   # the block now: about (0.27, 0.165, 0.77)
+make run CMD='GZ_PARTITION=braco-sim gz model -m pick_block -p'   # the block now: about (0.29, 0.1675, 0.76)
 ```
 
 `make gaze-gui` shows it. What the poses need:
@@ -253,7 +253,7 @@ make run CMD='GZ_PARTITION=braco-sim gz model -m pick_block -p'   # the block no
 - The orientation `{x: 1, w: 0}` points the `tcp` down; the fingers then close along x.
 - The `tcp` at 25 mm above the table, the block's middle. The open fingertips reach about 15 mm below the `tcp` and
   the table is in MoveIt's planning scene, so a line lower than that stops short (`only 90% of the path planned`).
-- Both poses away from the gap between the two tables (robot y = -0.085).
+- Both poses away from the gap between the two tables (robot y = -0.0875).
 - In Gazebo the gripper closes at about 0.1 rad/s and its controller ends a squeeze when the joint stops (stall), so
   `gripper_timeout_s` is 15 s and `stall_velocity_threshold` is 0.02 in `braco_description`'s `controllers.yaml`.
 
@@ -314,7 +314,7 @@ Two frames:
 So z in `base_link` is z in `world` minus 0.030 m. A spot's pose is the tool point `tcp` over its mark: the middle of
 the closed fingertips, 130 mm from the flange (gripper and camera fitted).
 
-### The bench (measured 2026-11-30)
+### The bench (measured 2026-11-30, checked again 2026-12-07)
 
 Tape measure, on the lab bench with the real arm (myCobot 280 Jetson Nano). The two tables have the same size.
 
@@ -349,26 +349,27 @@ plate under it (11 x 15 cm) by about 5 mm in x and 7.5 mm in y: the model ignore
    It lists `lab_table_left` and `lab_table_right` with their sizes. Foxglove's 3D panel does not draw a planning
    scene; RViz does (green boxes).
 
-### The spots (measured 2026-12-03)
+### The spots (measured 2026-12-07)
 
 Marks `pk1`, `pk2` (pick) and `pl1`, `pl2` (place). Each row is the mean of the readings of
 `ros2 run tf2_ros tf2_echo base_link tcp` with the arm still. The spread is the largest minus the smallest reading.
 
 | Spot | x (m) | y (m) | z (m) | Spread x / y / z (mm) | Readings | Distance from the axis (cm) | Table |
 |---|---|---|---|---|---|---|---|
-| `pk1` | 0.198 | 0.119 | -0.019 | 2 / 8 / 1 | 6 | 23 | A |
-| `pk2` | 0.257 | -0.049 | -0.020 | 6 / 7 / 5 | 6 | 26 | A |
-| `pl1` | 0.141 | -0.196 | -0.018 | 3 / 3 / 2 | 3 | 24 | B |
-| `pl2` | 0.064 | 0.172 | -0.019 | 1 / 6 / 2 | 3 | 18 | A |
+| `pk1` | 0.044 | 0.247 | -0.013 | 9 / 4 / 5 | 3 | 25 | A |
+| `pk2` | 0.233 | 0.126 | -0.016 | 13 / 1 / 5 | 3 | 27 | A |
+| `pl1` | 0.010 | -0.232 | -0.018 | 3 / 7 / 3 | 3 | 23 | B |
+| `pl2` | 0.189 | -0.163 | -0.017 | 4 / 7 / 4 | 3 | 25 | B |
 
 Conditions: the real arm (myCobot 280 Jetson Nano), moved with the joystick, rest mode off, no load, gripper and
-camera fitted with the fingers closed, the tool pointing down (tilted by up to about 14°, mostly under 7°).
+camera fitted with the fingers closed, the tool pointing down (tilted by up to about 11°, mostly under 7°).
 
 - z is the height of the tip, not of the table (z = -0.030 m). The tip stays above the table: `arm_driver` refuses a
   pose whose lowest point is under `TABLE_MARGIN_MM` (5 mm).
 - x and y do not depend on the tool length, because the tool is vertical. z does, and needs the fingers closed. The TF
   says the tip is about 11 mm above the table where a ruler gave 20 mm (one check): the model's `tcp` is about 9 mm
-  too low. The cause is not known.
+  too low. The cause is not known: the tool length (13 cm) and the base height (32 mm; 30 mm in the model) were
+  checked on 2026-12-07 and fit. `main` saw about the same 10 mm (`TABLE_MARGIN_MM` in `mycobot.hpp`).
 - The Gazebo world has a flat mark for each spot (`spot_*`, see
   [braco_simulation](../braco_simulation/README.md#the-lab-bench)).
 

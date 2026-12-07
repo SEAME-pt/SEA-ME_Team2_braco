@@ -189,8 +189,9 @@ Tick them here as they are measured and update the URDF and the tables above. `b
 against the real arm (Gazebo on this shell's `ROS_DOMAIN_ID`, e.g. 27; the real arm on 22):
 `ros2 run braco_simulation sim_to_real.py directions | fk | velocity`.
 
-- [ ] **Lab bench** (`worlds/lab_bench.sdf`): the tables' size and height, the pedestal's footprint and the arm's position
-  on the table are provisional. Also confirm that the pedestal's height is the measured 30 mm (`g_base_height`).
+- [ ] **Lab bench** (partly done): the tables' size and height, the arm's place on the table and the pedestal's
+  footprint are measured: [braco_mission](../../ros2_ws/src/braco_mission/README.md#the-bench-and-the-spots).
+  Still to confirm: the pedestal's height (`g_base_height`, 30 mm; a ruler gave 32 mm on 2026-12-07, inside the error).
 - [x] **Velocity** of each joint (`sim_to_real.py velocity`): each joint across a known range at speeds 25/50/75/100,
   timed from `/joint_states`. Results in "Limits" above; `joint_velocity` per joint in `mycobot_280.urdf.xacro`.
 - [x] **Effort**: no datasheet published; approximation from the rated payload (see "Limits"), marked as such.
