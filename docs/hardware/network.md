@@ -1,0 +1,180 @@
+# Network: Jetson, Raspberry Pi and PC
+
+How the three machines are connected, how their clocks agree, and how to check that ROS 2 topics cross between them.
+
+The Jetson Nano and the Raspberry Pi 5 sit on the arm and are joined by an Ethernet cable. Each teammate's PC reaches
+both of them over the school Wi-Fi. `arm_driver` and the arm's serial port stay on the Jetson; the Pi talks to the arm
+only through ROS 2 topics, over the cable.
+
+Measured on 2026-12-03: Jetson Nano (Ubuntu 20.04 host, `real` container running, arm not moving), Raspberry Pi 5
+(16 GB, Debian 13), one team PC (Ubuntu 26.04), all on the school Wi-Fi; Jetson ↔ Pi cable at 100 Mb/s. The Pi's cable-only DDS profile was tested on 2026-12-04, same
+setup.
+
+**Contents:** [Layout](#layout) · [Cable link](#cable-link) · [Time sync](#time-sync) ·
+[ROS 2 across the machines](#ros-2-across-the-machines) · [Known gaps](#known-gaps)
+
+## Layout
+
+```
+                     school Wi-Fi (DHCP)
+        ┌──────────────────────────────┬──────────────────────────────┐
+        │ wlan0                        │ wlan0                        │
+ ┌──────┴──────┐  eth0          eth0 ┌─┴──────────────┐        ┌──────┴──────┐
+ │ Jetson Nano │──────── cable ──────│ Raspberry Pi 5 │        │  team PC    │
+ │ host braco  │ JETSON_CABLE_IP     │ host BracoPi5  │        │             │
+ │ arm_driver  │     PI_CABLE_IP     │ MoveIt, planned│        │ RViz, web   │
+ └──────┬──────┘                     └────────────────┘        └─────────────┘
+        │ /dev/ttyTHS1
+      Atom (arm)
+```
+
+| Machine | Host name | User | Cable (`eth0`) | Wi-Fi (`wlan0`) | SSH port |
+|---|---|---|---|---|---|
+| Jetson Nano | `braco` (`braco.local`) | `er` | `JETSON_CABLE_IP`, fixed | DHCP | 4242 |
+| Raspberry Pi 5 | `BracoPi5` | `bracopi` | `PI_CABLE_IP`, fixed | DHCP | 22 |
+| Team PC | own | own | none | DHCP | n/a |
+
+- The cable network `CABLE_SUBNET` has no gateway and no DNS: internet traffic on both boards goes through the Wi-Fi.
+- The cable addresses are kept out of the repository for security; ask the team for them. Below,
+  `JETSON_CABLE_IP` and `PI_CABLE_IP` are the two boards' cable addresses with their `/24` prefix, `CABLE_SUBNET` is
+  their `/24` network, and an address without `/24` is written `JETSON_CABLE_ADDR` or `PI_CABLE_ADDR`.
+- The Wi-Fi addresses can change. To reach the Pi when its Wi-Fi address is unknown, go through the Jetson and the
+  cable, for example with an SSH client entry:
+
+  ```
+  Host pijet
+    HostName PI_CABLE_ADDR
+    User bracopi
+    ProxyJump braco
+  ```
+
+## Cable link
+
+Both boards use NetworkManager. One profile on each side, bound to `eth0`, static IPv4, IPv6 off, connected at boot:
+
+| Board | Profile | Address |
+|---|---|---|
+| Jetson | `pi-link` | `JETSON_CABLE_IP` |
+| Pi | `jetson-link` | `PI_CABLE_IP` |
+
+To create them again (the Pi's `sudo` asks for the password):
+
+```bash
+# on the Jetson
+sudo nmcli con add type ethernet ifname eth0 con-name pi-link \
+  ipv4.method manual ipv4.addresses JETSON_CABLE_IP ipv6.method disabled connection.autoconnect yes
+# on the Pi
+sudo nmcli con add type ethernet ifname eth0 con-name jetson-link \
+  ipv4.method manual ipv4.addresses PI_CABLE_IP ipv4.never-default yes ipv6.method disabled connection.autoconnect yes
+```
+
+Keep only one profile per board for `eth0`. Raspberry Pi OS ships a `netplan-eth0` profile (DHCP); if it is left in
+place it can take `eth0` at boot and the fixed address is gone. List with `nmcli con show`, delete with
+`sudo nmcli con delete netplan-eth0`.
+
+Check: `ping -c 100 -i 0.2 PI_CABLE_ADDR` from the Jetson.
+
+| Path, Jetson → Pi (100 pings, 0.2 s apart) | min | mean | max | loss |
+|---|---|---|---|---|
+| Cable | 0.21 ms | **0.44 ms** | 2.66 ms | 0 % |
+| Wi-Fi | 2.96 ms | **6.59 ms** | 10.28 ms | 0 % |
+
+## Time sync
+
+The Pi follows the Jetson's clock over the cable, so the time stamps of the two boards agree. chrony on both:
+
+- **Jetson** (chrony 3.5, server): follows the internet NTP pool over the Wi-Fi and serves the cable network. Added at
+  the end of `/etc/chrony/chrony.conf`:
+
+  ```
+  allow CABLE_SUBNET
+  local stratum 10
+  ```
+
+  `allow` answers only the cable network. `local stratum 10` keeps serving when the internet is unreachable: the Pi then
+  stays aligned with the Jetson, even if both drift from the real time.
+- **Pi** (chrony 4.6, client): `/etc/chrony/sources.d/jetson.sources`:
+
+  ```
+  server JETSON_CABLE_ADDR iburst prefer minpoll 4 maxpoll 6
+  ```
+
+  The Debian pool stays in `chrony.conf` as a fallback if the cable is out. The Pi does not serve time.
+
+Installing chrony replaces `systemd-timesyncd` on both boards.
+
+Check on the Pi: `chronyc sources` marks `JETSON_CABLE_ADDR` with `^*` (selected); `chronyc tracking` shows the offset.
+
+| Pi ↔ Jetson clock offset (chrony's estimate, 20 samples 30 s apart, 10 min) | typical | worst sample | RMS |
+|---|---|---|---|
+| Pi following the Jetson over the cable | ~10 µs | 57 µs | 11–21 µs |
+
+Well under 1 ms. This is chrony's own estimate, not an independent measurement.
+
+## ROS 2 across the machines
+
+All three use the real arm's domain, 22, with Fast DDS (`rmw_fastrtps_cpp`) and `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`,
+the defaults in [compose.yml](../../docker/compose.yml). No static peers: discovery is by multicast.
+
+The Pi talks DDS **only over the cable**, through the Fast DDS profile
+[fastdds-pi-cable.xml](../../docker/config/fastdds-pi-cable.xml): UDP only through `eth0` with the netmask filter on,
+plus shared memory for containers on the Pi itself. The Pi then announces only its cable address and ignores the Jetson's
+Wi-Fi address, so the Jetson reaches it only over the cable. A container uses the profile when
+`FASTDDS_DEFAULT_PROFILES_FILE` points to the file. The Jetson and the PCs keep Fast DDS's default (every interface).
+
+| Pair | Path |
+|---|---|
+| Jetson ↔ Pi | cable only |
+| PC ↔ Jetson | Wi-Fi |
+| PC ↔ Pi | **none**: the PCs are not on the cable, and the Pi does not use the Wi-Fi for DDS |
+
+Without the profile, Fast DDS announces every interface, and the Jetson and the Pi sent each other everything twice:
+captured on the Jetson for 40 s on 2026-12-03 (Pi talking, Jetson listening), 2759 UDP packets came from the Pi's cable
+address and 2755 from its Wi-Fi address.
+
+### Check
+
+[talker-listener.sh](../../docker/tests/talker-listener.sh): the C++ talker on one machine, the checked Python listener
+on the other.
+
+- PC and Jetson: `make net-talk` on one, `make net-listen` on the other.
+- Pi: it has no image of its own in the repo yet. Built by hand from the Jetson stage, which has the demo nodes and
+  runs on arm64, from a copy of the `docker/` folder in `~/braco-test`:
+
+  ```bash
+  docker build --target jetson -t braco-test/jetson:lyrical docker     # 9 min 32 s on the Pi 5, 2026-12-03
+  docker run --rm --network host --ipc host --init \
+    -e ROS_DOMAIN_ID=22 -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp -e ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET \
+    -e FASTDDS_DEFAULT_PROFILES_FILE=/opt/seame/config/fastdds-pi-cable.xml \
+    -e SEAME_ROLE=pi-test \
+    -v ~/braco-test/docker/tests:/opt/seame/tests:ro -v ~/braco-test/docker/config:/opt/seame/config:ro \
+    braco-test/jetson:lyrical bash /opt/seame/tests/talker-listener.sh listener    # or: talker
+  ```
+
+To see which path the traffic takes, capture on the Jetson while the test runs (its `sudo` needs no password):
+`sudo tcpdump -i any -nn -q udp and \( host PI_CABLE_ADDR or host PI_WIFI_ADDR \)`.
+
+Results with the cable-only profile on the Pi (2026-12-04; Jetson's `real` container running, arm not moving):
+
+| Talker → listener | Result | First message after | Packets seen on the Jetson (≈45 s capture) |
+|---|---|---|---|
+| Pi → Jetson (20 messages) | PASS, no gaps | 4.4 s | all on the cable; none from or to the Pi's Wi-Fi address |
+| Jetson → Pi (20 messages) | PASS, no gaps | 2.1 s | all on the cable; none from or to the Pi's Wi-Fi address |
+| Jetson → PC (10 messages) | PASS, no gaps | 1.7 s | n/a (Wi-Fi, unchanged) |
+| PC → Pi (5 messages, 25 s) | FAIL, as expected | none | n/a |
+| Pi → PC (5 messages, 25 s) | FAIL, as expected | none | n/a |
+
+Before the profile (2026-12-03, every machine on the default), all six directions between the three machines passed.
+"First message after" includes DDS discovery, so it varies from run to run.
+
+## Known gaps
+
+- **No DDS between a PC and the Pi.** Nothing on the Pi needs it today. When nodes on the Pi (MoveIt) must be seen from a
+  PC (RViz), one of these is needed: a switch that puts the PC on the cable, or the Jetson routing between the Wi-Fi
+  and the cable (IP forwarding, a firewall rule, and a route on each PC). Not decided yet: it belongs to the decision on
+  how the Jetson and the Pi talk.
+- **The cable runs at 100 Mb/s.** The Jetson advertises 1000baseT/Full and the Pi 5 has gigabit Ethernet, so the cable
+  is the likely limit (only two pairs wired, or a damaged pair). Enough for `/joint_states` and trajectories; to check
+  with another cable before camera images cross the link.
+- The Pi has no image or compose profile in the repo yet; the test image above is built by hand, and the profile is
+  passed by hand with `FASTDDS_DEFAULT_PROFILES_FILE`.
