@@ -387,19 +387,40 @@ bool MyCobot280::writeServoByte(int joint, uint8_t address, int value) {
 
 // ------------------------------------------------------------- servo status
 
-std::optional<ServoTemps> MyCobot280::getTemps(int retries) {
+TempReading MyCobot280::getTemps(int retries) {
+    TempReading reading;
     auto data = queryWithData(protocol::GET_SERVO_TEMPS, {}, retries);
-    if (!data) return std::nullopt;
+    if (!data) return reading;  // NoReply
 
-    ServoTemps temps{};
+    reading.raw = *data;
+    reading.status = TempRead::Implausible;
     if (data->size() == 6) {  // one byte per joint
-        for (size_t i = 0; i < 6; ++i) temps[i] = (*data)[i];
+        for (size_t i = 0; i < 6; ++i) reading.temps[i] = (*data)[i];
     } else if (data->size() == 12) {  // 16-bit value per joint, high byte first
-        for (size_t i = 0; i < 6; ++i) temps[i] = readInt16(*data, 2 * i);
+        for (size_t i = 0; i < 6; ++i) reading.temps[i] = readInt16(*data, 2 * i);
     } else {
-        return std::nullopt;  // unknown format: refuse to guess
+        return reading;  // unknown format: refuse to guess
     }
-    return temps;
+    if (plausibleTemps(reading.temps)) reading.status = TempRead::Ok;
+    return reading;
+}
+
+bool plausibleTemps(const ServoTemps& temps) {
+    return std::all_of(temps.begin(), temps.end(), [](int c) {
+        return c >= TEMP_PLAUSIBLE_MIN_C && c <= TEMP_PLAUSIBLE_MAX_C;
+    });
+}
+
+std::string hexBytes(const std::vector<uint8_t>& bytes) {
+    static constexpr char DIGITS[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(bytes.size() * 3);
+    for (const uint8_t b : bytes) {
+        if (!out.empty()) out += ' ';
+        out += DIGITS[b >> 4];
+        out += DIGITS[b & 0x0F];
+    }
+    return out;
 }
 
 std::optional<ServoVolts> MyCobot280::getVoltages(int retries) {
@@ -437,9 +458,9 @@ Rgb tempColour(TempLevel level) {
 }
 
 std::optional<TempCheck> MyCobot280::checkTemps(int retries) {
-    const auto temps = getTemps(retries);
-    if (!temps) return std::nullopt;
-    return evaluateTemps(*temps);
+    const auto reading = getTemps(retries);
+    if (!reading.ok()) return std::nullopt;
+    return evaluateTemps(reading.temps);
 }
 
 // ------------------------------------------------------------ serial layer

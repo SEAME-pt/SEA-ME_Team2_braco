@@ -330,6 +330,39 @@ TEST_F(ArmDriverTest, SilentArmPublishesInvalidReadingsAndNoAngles)
   EXPECT_TRUE(joints_.empty());
 }
 
+TEST_F(ArmDriverTest, ImplausibleTemperaturesAreInvalidButTheLinkStaysUp)
+{
+  arm_->update([](auto & s) {s.temps = {35, 35, 35, 35, 35, 200};});   // a corrupted byte
+  start();
+  ASSERT_TRUE(
+    waitUntil(
+      [this] {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return temps_.size() >= 2 && volts_.size() >= 2;
+      }));
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto & t : temps_) {
+      EXPECT_FALSE(t.valid);
+      EXPECT_EQ(t.celsius[5], 0);   // nothing of the bad reading is published
+    }
+    // A reply came: the link is up, so the voltage reads after it still go to the arm
+    for (const auto & v : volts_) {
+      EXPECT_TRUE(v.valid);
+    }
+    temps_.clear();
+  }
+  arm_->update([](auto & s) {s.temps[5] = 36;});
+  ASSERT_TRUE(
+    waitUntil(
+      [this] {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return !temps_.empty() && temps_.back().valid;
+      }));
+  std::lock_guard<std::mutex> lock(mutex_);
+  EXPECT_EQ(temps_.back().celsius[5], 36);
+}
+
 // ---- Control owner ----------------------------------------------------------------
 
 TEST_F(ArmDriverTest, TakeControlRules)

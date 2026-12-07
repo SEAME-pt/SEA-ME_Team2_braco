@@ -185,7 +185,12 @@ TEST_F(TemperatureMonitorTest, OneStatusPerJointAtEachLevel)
   EXPECT_EQ(diag.status[1].level, DiagnosticStatus::WARN);
   EXPECT_EQ(diag.status[1].message, "58 C (warm)");
 
-  diag = send({35, 58, 35, 70, 35, 35});
+  diag = send({35, 58, 35, 70, 35, 35});   // hot once: not confirmed, warm
+  ASSERT_EQ(diag.status.size(), 6u);
+  EXPECT_EQ(diag.status[3].level, DiagnosticStatus::WARN);
+  EXPECT_EQ(diag.status[3].message, "70 C (warm), hot reading not confirmed yet");
+
+  diag = send({35, 58, 35, 70, 35, 35});   // twice in a row: hot
   ASSERT_EQ(diag.status.size(), 6u);
   EXPECT_EQ(diag.status[1].level, DiagnosticStatus::WARN);
   EXPECT_EQ(diag.status[3].level, DiagnosticStatus::ERROR);
@@ -203,7 +208,15 @@ TEST_F(TemperatureMonitorTest, InvalidReadingIsStale)
   const auto diag = send({}, false);
   ASSERT_EQ(diag.status.size(), 1u);
   EXPECT_EQ(diag.status[0].name, "mycobot: servo temperatures");
-  EXPECT_TRUE(staleSince(from, "the arm did not answer the temperature read"));
+  EXPECT_TRUE(staleSince(from, "no valid temperature reading from the arm"));
+}
+
+TEST_F(TemperatureMonitorTest, ImplausibleReadingMarkedValidIsStillStale)
+{
+  start();
+  const size_t from = diagCount();
+  send({35, 35, 0, 35, 35, 35});   // arm_driver never sends this: checked again anyway
+  EXPECT_TRUE(staleSince(from, "implausible temperature reading from the arm"));
 }
 
 TEST_F(TemperatureMonitorTest, NoReadingsForStaleTimeoutIsStale)
@@ -222,14 +235,55 @@ TEST_F(TemperatureMonitorTest, HotWithoutAutoRestIsOnlyReported)
   start({rclcpp::Parameter("auto_rest_on_hot", false)});
   offerRest();
   send({35, 35, 35, 70, 35, 35});
+  const auto diag = send({35, 35, 35, 70, 35, 35});
+  ASSERT_EQ(diag.status.size(), 6u);
+  EXPECT_EQ(diag.status[3].level, DiagnosticStatus::ERROR);
   std::this_thread::sleep_for(300ms);
   EXPECT_EQ(restCalls(), 0u);
+}
+
+TEST_F(TemperatureMonitorTest, IsolatedSpikeIsNeitherHotNorRest)
+{
+  start();
+  offerRest();
+  send({35, 35, 35, 35, 35, 35});
+  auto diag = send({35, 35, 35, 35, 99, 35});   // one wrong byte that is still plausible
+  ASSERT_EQ(diag.status.size(), 6u);
+  EXPECT_EQ(diag.status[4].level, DiagnosticStatus::WARN);
+  EXPECT_EQ(diag.status[4].values[0].value, "99");   // the real value is shown
+  diag = send({35, 35, 35, 35, 36, 35});
+  ASSERT_EQ(diag.status.size(), 6u);
+  EXPECT_EQ(diag.status[4].level, DiagnosticStatus::OK);
+  // spike, normal, spike: never two in a row
+  send({35, 35, 35, 35, 99, 35});
+  send({35, 35, 35, 35, 36, 35});
+  std::this_thread::sleep_for(300ms);
+  EXPECT_EQ(restCalls(), 0u);
+}
+
+TEST_F(TemperatureMonitorTest, InvalidReadingRestartsTheConfirmation)
+{
+  start();
+  offerRest();
+  send({35, 35, 35, 70, 35, 35});
+  send({}, false);
+  auto diag = send({35, 35, 35, 70, 35, 35});   // the first of a new count
+  ASSERT_EQ(diag.status.size(), 6u);
+  EXPECT_EQ(diag.status[3].level, DiagnosticStatus::WARN);
+  std::this_thread::sleep_for(300ms);
+  EXPECT_EQ(restCalls(), 0u);
+  diag = send({35, 35, 35, 70, 35, 35});
+  ASSERT_EQ(diag.status.size(), 6u);
+  EXPECT_EQ(diag.status[3].level, DiagnosticStatus::ERROR);
+  EXPECT_TRUE(waitUntil([this] {return restCalls() == 1;}));
 }
 
 TEST_F(TemperatureMonitorTest, HotRequestsRestModeOncePerEpisode)
 {
   start();   // park_on_hot false: rest mode only
   offerRest();
+  send({35, 35, 35, 70, 35, 35});
+  EXPECT_EQ(restCalls(), 0u);   // not confirmed yet
   send({35, 35, 35, 70, 35, 35});
   ASSERT_TRUE(waitUntil([this] {return restCalls() == 1;}));
   {
@@ -244,13 +298,15 @@ TEST_F(TemperatureMonitorTest, HotRequestsRestModeOncePerEpisode)
 
   send({35, 35, 35, 50, 35, 35});   // cooled down: a new episode may start
   send({35, 35, 35, 70, 35, 35});
+  send({35, 35, 35, 70, 35, 35});
   EXPECT_TRUE(waitUntil([this] {return restCalls() == 2;}));
 }
 
 TEST_F(TemperatureMonitorTest, UnreachableDriverIsAskedAgainOnTheNextHotReading)
 {
   start();
-  send({35, 35, 35, 70, 35, 35});   // no service yet
+  send({35, 35, 35, 70, 35, 35});
+  send({35, 35, 35, 70, 35, 35});   // confirmed hot, no service yet
   offerRest();
   EXPECT_EQ(restCalls(), 0u);
   send({35, 35, 35, 70, 35, 35});
@@ -261,6 +317,7 @@ TEST_F(TemperatureMonitorTest, RefusedRestModeIsAskedAgain)
 {
   start();
   offerRest(false);
+  send({35, 35, 35, 70, 35, 35});
   send({35, 35, 35, 70, 35, 35});
   ASSERT_TRUE(waitUntil([this] {return restCalls() == 1;}));
   // Hot readings until the refused answer has re-armed the episode: the ones before it are
@@ -279,6 +336,7 @@ TEST_F(TemperatureMonitorTest, ParkRunsThenRestModeIsConfirmed)
   start({rclcpp::Parameter("park_on_hot", true)});
   offerRest();
   send({35, 35, 35, 70, 35, 35});
+  send({35, 35, 35, 70, 35, 35});
   send({35, 35, 35, 70, 35, 35});   // park already running or done: not started again
   // `true` ends at once; the 1 s timer sees it and asks for rest mode
   EXPECT_TRUE(waitUntil([this] {return restCalls() == 1;}));
@@ -292,6 +350,7 @@ TEST_F(TemperatureMonitorTest, FailedParkStillPutsTheArmToRest)
     {rclcpp::Parameter("park_on_hot", true),
       rclcpp::Parameter("park_command", std::vector<std::string>{"false"})});
   offerRest();
+  send({35, 35, 35, 70, 35, 35});
   send({35, 35, 35, 70, 35, 35});
   EXPECT_TRUE(waitUntil([this] {return restCalls() == 1;}));
 }
