@@ -69,10 +69,10 @@ A motion command passes the `arm_driver` gates in order:
 
 | Machine | Nodes |
 |---|---|
-| Jetson Nano | `arm_driver`, `ros2_control_node` + `arm_controller`, `robot_state_publisher`, `temperature_monitor`, `joystick_teleop` |
+| Jetson Nano | `arm_driver`, `ros2_control_node` + `arm_controller`, `robot_state_publisher`, `temperature_monitor`, `joystick_teleop`, `camera` |
 | Raspberry Pi 5 | `move_group`, `braco_mission`, `braco_web` |
 
-`camera` is not placed yet. The 100 Hz `/arm/command` from `ros2_control_node` stays on the Jetson; the trajectory action, `/joint_states`, `/tf` and the `/arm/*` topics and services cross the cable.
+`camera` stays on the Jetson, where the USB camera is wired; its compressed frames cross the cable to `braco_web`. The 100 Hz `/arm/command` from `ros2_control_node` stays on the Jetson; the trajectory action, `/joint_states`, `/tf` and the `/arm/*` topics and services cross the cable.
 
 An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-control-of-the-arm)).
 

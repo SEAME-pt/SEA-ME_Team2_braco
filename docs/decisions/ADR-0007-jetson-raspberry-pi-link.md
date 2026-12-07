@@ -78,7 +78,7 @@ needs no extra process, and it sends each packet once with the lowest jitter mea
 
 | Machine | Nodes | Why |
 |---|---|---|
-| Jetson Nano | `arm_driver`, `ros2_control_node` + `arm_controller`, `robot_state_publisher`, `temperature_monitor`, `joystick_teleop` | The serial port, the LCD and the joystick are wired to it; safety stays next to the hardware |
+| Jetson Nano | `arm_driver`, `ros2_control_node` + `arm_controller`, `robot_state_publisher`, `temperature_monitor`, `joystick_teleop`, `camera` | The serial port, the LCD, the joystick and the USB camera are wired to it; safety stays next to the hardware |
 | Raspberry Pi 5 | `move_group`, mission, `braco_web` | The operator machine: planning CPU and the web page |
 
 The 100 Hz `/arm/command` stays inside the Jetson. What crosses the cable:
@@ -89,6 +89,7 @@ The 100 Hz `/arm/command` stays inside the Jetson. What crosses the cable:
 | `/joint_states`, `/tf`, `/tf_static` | topics | Jetson → Pi |
 | `/arm/stopped`, `/arm/control_owner` | topics | Jetson → Pi |
 | `/arm/command` STOP and HALT from `braco_web` | topic | Pi → Jetson |
+| `/camera/image_raw/compressed` | topic | Jetson → Pi |
 | `/arm/take_control`, `/arm/release_stop`, `/arm/power_on`, `/arm/release_servos`, `/arm/set_gripper`, `/arm/set_read_only` | services | Pi → Jetson |
 
 ### PC ↔ Pi
@@ -134,8 +135,13 @@ Not built here; input for the link-loss work.
 
 ### Camera
 
-Not decided: where the camera node runs, and so whether images cross the cable. Camera bandwidth over the 100 Mb/s
-cable is not measured yet.
+`camera` runs on the Jetson (team, 2026-12-07): the USB camera stays wired to the board that owns the arm's other
+devices, and the node and its launch do not change. `braco_web` on the Pi reads its frames, so
+`/camera/image_raw/compressed` crosses the cable. Only compressed frames cross: a node that needs raw images decodes
+them on its own machine.
+
+The camera's bandwidth on the 100 Mb/s cable is not measured yet. Estimate only: 640×480 MJPG at 15 fps is a few
+Mb/s, while raw `rgb8` at that size and rate would be about 110 Mb/s, more than the cable.
 
 ## Confirmation
 
@@ -148,6 +154,8 @@ cable is not measured yet.
   `stress-ng`
 - Follow-up, not measured yet: unplug and replug the cable, what the arm and the nodes do, and the time until
   `/joint_states` is back on the Pi
+- Follow-up, not measured yet: camera bandwidth on the Pi (`ros2 topic bw /camera/image_raw/compressed`) and
+  the `/joint_states` rate on the Pi while the camera streams
 - Follow-up, not checked yet: a browser on a PC drives `braco_web` on the Pi over the Wi-Fi
 
 ## Links
@@ -156,4 +164,5 @@ cable is not measured yet.
   [ADR-0004](ADR-0004-trajectories-through-arm-driver.md), [ADR-0005](ADR-0005-stop-latch.md)
 - [network.md](../hardware/network.md), [timing-budget.md](../architecture/timing-budget.md),
   [resources.md](../architecture/resources.md)
-- Revisit if: a gigabit cable is fitted (re-measure), or camera images must cross the cable
+- Revisit if: a gigabit cable is fitted (re-measure), raw camera images must cross the cable, or the camera stream
+  slows `/joint_states` on the Pi
