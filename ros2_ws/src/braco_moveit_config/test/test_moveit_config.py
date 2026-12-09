@@ -24,13 +24,12 @@ Checks that
   * config/moveit_controllers.yaml sends to arm_controller, with the joints of
     braco_description/config/controllers.yaml
   * the mock <ros2_control> of the demo has the joints and interfaces of the Gazebo one
-  * scripts/lab_bench_scene.py puts Gazebo's table tops under the arm, in `world`
-  * real.launch.py puts the real arm at the same place on the bench as gazebo.launch.py
+  * the model has the lab bench's tables (braco_workcell), and the SRDF turns off only the
+    mount's checks against them: every link that moves is still checked against the bench
 
 joint_limits.yaml against JOINT_LIMITS and the URDF: test/test_joint_limits.py.
 """
 
-import importlib.util
 import math
 import os
 import re
@@ -43,7 +42,6 @@ import yaml
 PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_DIR = os.path.dirname(PACKAGE_DIR)   # ros2_ws/src (/ws/src in the container)
 DESCRIPTION_DIR = os.path.join(SRC_DIR, 'braco_description')
-SIMULATION_DIR = os.path.join(SRC_DIR, 'braco_simulation')
 MYCOBOT_HPP = os.environ.get('MYCOBOT_HPP') or os.path.join(
     SRC_DIR, 'mycobot_cpp', 'includes', 'mycobot.hpp')
 ARM_JOINTS = ['joint%d' % n for n in range(1, 7)]
@@ -171,51 +169,20 @@ def test_mock_system_matches_the_gazebo_one(model):
     assert interfaces(systems[0]) == interfaces(gazebo)
 
 
-def load_lab_bench_scene():
-    path = os.path.join(PACKAGE_DIR, 'scripts', 'lab_bench_scene.py')
-    spec = importlib.util.spec_from_file_location('lab_bench_scene', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+BENCH = {'lab_table_left', 'lab_table_right'}
+# The mount: it does not move with any joint, so its checks against the bench can be turned off
+MOUNT = {'g_base', 'base_link'}
 
 
-def gazebo_launch_default(name):
-    with open(os.path.join(SIMULATION_DIR, 'launch', 'gazebo.launch.py'), encoding='utf-8') as f:
-        match = re.search(r"'%s', default_value='([^']+)'" % name, f.read())
-    assert match, name
-    return float(match.group(1))
-
-
-def test_lab_bench_scene_puts_the_table_tops_under_the_arm():
-    # The planning scene's tables are Gazebo's (worlds/lab_bench.sdf, models/lab_table), moved
-    # into `world` with the default spawn pose: both tops at z = 0 (the surface `world` is), and
-    # the arm's base on one of them, so MoveIt sees the table where the arm stands.
-    scene = load_lab_bench_scene()
-    robot = [gazebo_launch_default(n) for n in ('robot_x', 'robot_y', 'robot_z', 'robot_yaw')]
-    tops = scene.table_tops(os.path.join(SIMULATION_DIR, 'worlds', 'lab_bench.sdf'),
-                            os.path.join(SIMULATION_DIR, 'models', 'lab_table', 'model.sdf'),
-                            robot)
-    assert sorted(name for name, _, _, _ in tops) == ['lab_table_left', 'lab_table_right']
-    under_the_arm = []
-    for name, (x, y, z), yaw, (size_x, size_y, size_z) in tops:
-        assert z + size_z / 2 == pytest.approx(0.0, abs=1e-6), name
-        # The arm's origin (0, 0) in the box's own frame
-        u = -x * math.cos(yaw) - y * math.sin(yaw)
-        v = x * math.sin(yaw) - y * math.cos(yaw)
-        if abs(u) < size_x / 2 and abs(v) < size_y / 2:
-            under_the_arm.append(name)
-    assert under_the_arm == ['lab_table_left']
-
-
-def test_real_launch_puts_the_arm_where_gazebo_does():
-    # The real arm's bench pose (real.launch.py) is measured once, and the simulation spawns the
-    # arm there: the two defaults must not drift apart, or MoveIt's table is not Gazebo's.
-    with open(os.path.join(PACKAGE_DIR, 'launch', 'real.launch.py'), encoding='utf-8') as f:
-        text = f.read()
-    for name in ('robot_x', 'robot_y', 'robot_z', 'robot_yaw'):
-        match = re.search(r"'%s': \('([^']+)'" % name, text)
-        assert match, name
-        assert float(match.group(1)) == pytest.approx(gazebo_launch_default(name)), name
+def test_bench_is_in_the_model_and_checked_against_every_moving_link(model, srdf):
+    # The tables come from braco_workcell: MoveIt refuses a plan through them only if no pair of
+    # a table and a moving link (link1 and up, the gripper, the camera) is turned off.
+    links = {link.get('name') for link in model.findall('link')}
+    assert BENCH <= links
+    for pair in srdf.findall('disable_collisions'):
+        names = {pair.get('link1'), pair.get('link2')}
+        if names & BENCH:
+            assert names <= BENCH | MOUNT, pair.attrib
 
 
 def test_rviz_loads_the_model_move_group_runs():

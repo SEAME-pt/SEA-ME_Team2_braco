@@ -19,8 +19,9 @@ It builds one move_to_pose node for the simulation and one for the real arm (rea
 
 The file is loaded from the source tree (the installed copy is not measured by coverage) and
 its generate_launch_description() called: MoveItConfigsBuilder runs xacro and reads the share
-dirs of braco_description and braco_moveit_config. The Node keeps its parameters only in a
-private, normalized form: the module's Node is wrapped to record the arguments it is given.
+dirs of braco_workcell, braco_description and braco_moveit_config. The Node keeps its
+parameters only in a private, normalized form: the module's Node is wrapped to record the
+arguments it is given.
 """
 
 import importlib.util
