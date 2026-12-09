@@ -41,3 +41,12 @@ objects:
     gripper_open: 1.0
     gripper_closed: 0.0
     max_velocity_scaling: 0.1
+  # The team's physical cube, 34 x 34 x 34 mm (measured 2026-12-09). The spot's tcp is 14 to 19 mm
+  # above the table: +10 mm puts it 24 to 29 mm up, the cube's upper half. Lower, MoveIt stops
+  # the line down (the open fingertips reach ~15 mm below the tcp).
+  cube:
+    size_m: [0.034, 0.034, 0.034]
+    grasp_height_m: 0.010
+    gripper_open: 1.0
+    gripper_closed: 0.0
+    max_velocity_scaling: 0.1
