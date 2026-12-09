@@ -303,6 +303,19 @@ def rotation(r, p, y):
             [-sp, cp * sr, cp * cr]]
 
 
+def test_camera_image_axes_are_tool0_axes():
+    # Checked on the real image (2026-12-09): the gripper is on its left, so image right
+    # (optical x) = tool0 x, image down (optical y) = tool0 y, view (optical z) = tool0 z
+    robot = load_urdf()
+    m = [[1.0 if i == j else 0.0 for j in range(3)] for i in range(3)]
+    for name in ['tool0_to_camera_mount', 'camera_mount_to_camera_link',
+                 'camera_link_to_optical']:
+        r = rotation(*floats(robot.find("joint[@name='%s']/origin" % name).get('rpy')))
+        m = [[sum(m[i][k] * r[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    for i in range(3):
+        assert m[i] == pytest.approx([1.0 if i == j else 0.0 for j in range(3)], abs=1e-9)
+
+
 def test_zero_pose_tool0_position_is_unchanged():
     """Check the forward kinematics at all joints = 0, down to tool0."""
     # All joint angles are zero, so only the fixed origins of the chain count.
