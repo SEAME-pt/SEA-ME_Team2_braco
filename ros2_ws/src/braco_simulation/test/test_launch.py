@@ -98,10 +98,10 @@ def simulation(gazebo, gazebo_ld, monkeypatch):
 
 
 def test_gazebo_arguments(gazebo_ld):
-    """Declare the window, the world and the spawn pose (values: test_lab_bench.py)."""
+    """Declare the window and the world (the arm's place on the bench: braco_workcell)."""
     args = {a.name: resolve(LaunchContext(), a.default_value)
             for a in of_type(gazebo_ld.entities, DeclareLaunchArgument)}
-    assert list(args) == ['gui', 'world', 'robot_x', 'robot_y', 'robot_z', 'robot_yaw']
+    assert list(args) == ['gui', 'world']
     assert args['gui'] == 'true'
     assert args['world'].endswith('braco_simulation/worlds/lab_bench.sdf')
 
@@ -117,7 +117,8 @@ def test_gazebo_refuses_a_second_controller_manager(gazebo, gazebo_ld, monkeypat
 
 def test_gazebo_simulation_nodes(simulation):
     """Start the model, the bridges, the spawner and the window tracking (gui only)."""
-    assert len(of_type(simulation, AppendEnvironmentVariable)) == 2
+    # One resource path: braco_description's meshes (the tables come with the model)
+    assert len(of_type(simulation, AppendEnvironmentVariable)) == 1
     assert executables(simulation) == [
         'robot_state_publisher', 'parameter_bridge', 'image_bridge', 'create', 'gz_track_arm.sh']
     track = of_type(simulation, Node)[-1]
@@ -133,6 +134,14 @@ def test_gazebo_server_only_without_gui(simulation):
     assert with_gui.endswith('braco_simulation/config/gazebo_gui.config w.sdf')
     assert gz_args(include, configured(gui='false', world='w.sdf')) == '-s ' + with_gui
     assert resolve(LaunchContext(), dict(include.launch_arguments)['on_exit_shutdown']) == 'true'
+
+
+def test_gazebo_spawns_the_model_at_the_origin(simulation):
+    """No spawn pose: the world file's origin is the model's `world` (braco_workcell)."""
+    (spawn,) = [n for n in of_type(simulation, Node) if n.node_executable == 'create']
+    args = node_args(spawn)
+    assert args[:4] == ['-topic', 'robot_description', '-name', 'braco']
+    assert not {'-x', '-y', '-z', '-Y'} & set(args)
 
 
 def test_gazebo_controller_chain(simulation):
