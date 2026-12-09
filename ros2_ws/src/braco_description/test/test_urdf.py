@@ -49,7 +49,7 @@ ARM_JOINTS = ['joint%d' % n for n in range(1, 7)]
 # tool0 position at all joints = 0 (metres, in world), from the vendor joint origins and the
 # G-base height. NOT checked against the real arm yet: that is the zero-pose comparison of
 # docs/hardware/urdf-sim-to-real.md. This only catches an accidental edit of the origins.
-ZERO_TOOL0 = (0.0456, -0.06462, 0.030 + 0.43614)   # G-base + arm
+ZERO_TOOL0 = (0.0456, -0.06462, 0.032 + 0.43614)   # G-base + arm
 
 
 def load_urdf(gripper_actuated='false', gazebo='false', real_arm='false'):

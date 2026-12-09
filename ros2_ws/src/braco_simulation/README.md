@@ -94,15 +94,16 @@ them, next to the gap, facing the table top.
 
 | Point | What to know |
 |---|---|
-| Gazebo's origin | On the floor, under the gap, at the rear edge. x along the gap, y across it, z up. The top is at 0.75 m |
+| Gazebo's origin | On the floor, under the gap, at the rear edge. x along the gap, y across it, z up. The top is at 0.74 m |
 | The model's `world` frame | Stays the table surface: TF, MoveIt and the table-clearance check do not change. Only the spawn pose places the arm |
-| The pedestal | Grey, only the look of `g_base` with `gazebo:=true`, as tall as the real mount (30 mm) |
+| The pedestal | Grey, only the look of `g_base` with `gazebo:=true`, as tall as the real mount (32 mm) |
 | Collisions | The table stops the arm in Gazebo and `arm_controller` ends the goal as failed (`PATH_TOLERANCE_VIOLATED` or `GOAL_TOLERANCE_VIOLATED`; through MoveIt, `CONTROL_FAILED`): within 0.3 rad of the trajectory while moving, within 0.07 rad of the last point 0.5 s after it (`constraints` in `controllers.yaml`) |
 | MoveIt knows the table | `braco_moveit_config`'s `sim.launch.py` adds the table tops to the planning scene (`lab_bench_scene.py`, read from `lab_bench.sdf` and `lab_table/model.sdf`): MoveIt refuses a goal in the table (`GOAL_STATE_INVALID`) or plans around it. Their top is the table surface, not the real arm's 5 mm margin (`TABLE_MARGIN_MM`): `arm_driver` still refuses that part |
 | The gripper | Moves only here (`gripper_actuated:=true`, `gripper_action_controller`); Bullet Featherstone enforces its five mimic joints. On the real arm the fingers stay fixed |
 | Wrist camera | A sensor at `camera_link`, 640×480 at 15 Hz like the real one, on the real camera's topics, so the web page shows it as is. Field of view (60°) `UNMEASURED`. Renders on the GPU, also with `gui:=false` |
 | One simulation per domain | `gazebo.launch.py` (and `sim.launch.py`) refuses to start when a `/controller_manager` already runs (e.g. the `sim` container): use that one, or `make down` first |
-| Unmeasured | The table and pedestal sizes and the arm's position are provisional (`UNMEASURED` in the files) |
+| Measured | The tables' size and the arm's place come from the real bench: [braco_mission](../braco_mission/README.md#the-bench-and-the-spots). The grey pedestal is the plate's footprint, 110 × 150 mm (tape measure, 2026-11-30) |
+| The spots | A flat mark for each measured spot ([braco_mission](../braco_mission/README.md#the-bench-and-the-spots)): `spot_pk1` and `spot_pk2` (orange, pick), `spot_pl1` and `spot_pl2` (blue, place). Only a look: nothing collides with them and MoveIt does not know them. A test checks that each is on a table, at its height and 15 to 30 cm from the arm |
 
 Move the arm without editing a file (`braco.launch.py sim:=true` passes the same arguments on):
 

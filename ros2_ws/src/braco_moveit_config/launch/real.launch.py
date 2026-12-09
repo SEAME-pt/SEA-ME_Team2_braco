@@ -24,9 +24,17 @@ First it runs docker/tests/domain-check.sh --target real (#103): right domain, o
 simulation on it. On FAIL the launch shuts down before move_group starts, so MoveIt never takes
 a simulation or a second arm for the real one. Read docs/guides/safety.md §9 first.
 
+Then it puts the lab bench's table tops into move_group's planning scene
+(scripts/lab_bench_scene.py), so MoveIt refuses a goal in the table and plans around it. They are
+the tables Gazebo loads, placed with the pose of the real arm on the bench (robot_x, robot_y,
+robot_z, robot_yaw): the defaults are the ones measured on the lab bench, the same as
+braco_simulation's gazebo.launch.py (a test keeps them equal). The scene lives in move_group, so
+it is added again at every launch.
+
 In the dev container (pc image), on the arm's domain:
   ROS_DOMAIN_ID=22 ros2 launch braco_moveit_config real.launch.py              # RViz window
   ROS_DOMAIN_ID=22 ros2 launch braco_moveit_config real.launch.py rviz:=false  # headless
+  ROS_DOMAIN_ID=22 ros2 launch braco_moveit_config real.launch.py robot_x:=0.1  # arm moved
 """
 
 import os
@@ -39,11 +47,22 @@ from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 from moveit_configs_utils import MoveItConfigsBuilder
 
 # The repository is mounted here in the dev and sim containers (docker/compose.yml)
 DOMAIN_CHECK = '/opt/braco/docker/tests/domain-check.sh'
+
+# Where the real arm stands on the lab bench, in the frame of braco_simulation's lab_bench.sdf
+# (metres, radians): measured with a tape measure on 2026-11-30, to the axis of joint 1, with the
+# table top at 0.74 m. The same values as gazebo.launch.py's defaults.
+BENCH_ARM_POSE = {
+    'robot_x': ('0.090', 'arm position along x in the world, metres'),
+    'robot_y': ('0.0875', 'arm position along y in the world, metres'),
+    'robot_z': ('0.74', 'height of the surface the arm stands on, metres'),
+    'robot_yaw': ('0.0', 'arm rotation about z in the world, radians'),
+}
 
 
 def generate_launch_description():
@@ -76,6 +95,13 @@ def generate_launch_description():
                             moveit_config.joint_limits],
                 condition=IfCondition(LaunchConfiguration('rviz')))
 
+    # The table tops into move_group's planning scene (it waits for move_group): MoveIt then
+    # refuses or avoids a pose in the table. arm_driver still keeps its own 5 mm margin
+    lab_bench_scene = Node(
+        package='braco_moveit_config', executable='lab_bench_scene.py', output='screen',
+        parameters=[{name: ParameterValue(LaunchConfiguration(name), value_type=float)
+                     for name in BENCH_ARM_POSE}])
+
     domain_check = ExecuteProcess(
         cmd=['bash', LaunchConfiguration('domain_check'), '--target', 'real'], output='screen')
 
@@ -83,13 +109,15 @@ def generate_launch_description():
         # Exit status 1 is FAIL, 2 the check could not run: MoveIt starts on PASS only
         if event.returncode != 0:
             return [Shutdown(reason='domain check failed: move_group not started')]
-        return [move_group, rviz]
+        return [move_group, rviz, lab_bench_scene]
 
     return LaunchDescription([
         DeclareLaunchArgument('rviz', default_value='true',
                               description='true: RViz with the MotionPlanning panel'),
         DeclareLaunchArgument('domain_check', default_value=DOMAIN_CHECK,
                               description='the domain check script (#103)'),
+        *[DeclareLaunchArgument(name, default_value=value, description=description)
+          for name, (value, description) in BENCH_ARM_POSE.items()],
         domain_check,
         RegisterEventHandler(OnProcessExit(target_action=domain_check,
                                            on_exit=on_check_exit)),

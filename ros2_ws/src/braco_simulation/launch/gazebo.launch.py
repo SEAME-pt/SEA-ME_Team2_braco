@@ -135,13 +135,11 @@ def generate_launch_description():
                               description='true: Gazebo window; false: server only'),
         DeclareLaunchArgument('world', default_value=world,
                               description='world file, e.g. empty.sdf (then set robot_z:=0)'),
-        # Default: the mount's rear edge flush with the table's (0.07 = half its depth), on the
-        # table at y > 0 next to the gap (0.085 = half its width + half the gap). UNMEASURED.
-        DeclareLaunchArgument('robot_x', default_value='0.07',
+        DeclareLaunchArgument('robot_x', default_value='0.090',
                               description='arm position along x in the world, metres'),
-        DeclareLaunchArgument('robot_y', default_value='0.085',
+        DeclareLaunchArgument('robot_y', default_value='0.0875',
                               description='arm position along y in the world, metres'),
-        DeclareLaunchArgument('robot_z', default_value='0.75',
+        DeclareLaunchArgument('robot_z', default_value='0.74',
                               description='height of the surface the arm stands on, metres'),
         DeclareLaunchArgument('robot_yaw', default_value='0.0',
                               description='arm rotation about z in the world, radians'),

@@ -62,9 +62,10 @@ std::optional<Angles> stepToward(const Angles& current, const Angles& pose, doub
                                  double tolerance_deg);
 
 // Table clearance, from the measured setup. Heights are above the table.
-constexpr double BASE_HEIGHT_MM = 140.0;    // table -> top of the Jetson casing, G-base included
-constexpr double CASING_HEIGHT_MM = 109.7;  // Jetson casing, bottom -> top (vendor mesh); the
-                                            // kinematics start at its bottom, 30.3 mm up
+constexpr double BASE_HEIGHT_MM = 142.0;    // table -> top of the Jetson casing, G-base included
+constexpr double CASING_HEIGHT_MM = 110.0;  // Jetson casing, bottom -> top; the kinematics start
+                                            // at its bottom, 32 mm up (ruler: 32 mm base,
+                                            // 2026-12-07; 110 mm casing, 2026-12-09)
 constexpr double TOOL_LENGTH_MM = 130.0;    // J6 flange -> tip of camera + gripper
                                             // (measured #148: camera plate + 110 mm gripper)
 constexpr double TABLE_MARGIN_MM = 5.0;     // lowest point must stay above this. #148: the

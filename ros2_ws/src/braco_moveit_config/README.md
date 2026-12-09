@@ -20,8 +20,8 @@ needs, without MoveIt 2 ([architecture.md](../../../docs/architecture/architectu
 | `config/moveit.rviz` | RViz with the MotionPlanning panel on `arm` |
 | `launch/demo.launch.py` | ros2_control with the mock hardware, then `move_group` and RViz once `arm_controller` is active |
 | `launch/sim.launch.py` | Gazebo (`braco_simulation`'s `gazebo.launch.py`), then the domain check (`--target sim`), then `move_group`, RViz and `lab_bench_scene.py` once `arm_controller` is active |
-| `launch/real.launch.py` | The real arm, from the PC: the domain check (`--target real`), then `move_group` and RViz (`make moveit`) |
-| `scripts/lab_bench_scene.py` | Adds the lab bench's table tops to `move_group`'s planning scene, read from `braco_simulation`'s `lab_bench.sdf` and `lab_table/model.sdf` and placed with the arm's spawn pose |
+| `launch/real.launch.py` | The real arm, from the PC: the domain check (`--target real`), then `move_group`, RViz and `lab_bench_scene.py` (`make moveit`) |
+| `scripts/lab_bench_scene.py` | Adds the lab bench's table tops to `move_group`'s planning scene, read from `braco_simulation`'s `lab_bench.sdf` and `lab_table/model.sdf` and placed with the arm's pose on the bench (`robot_x/y/z/yaw`: the spawn pose in the simulation, `real.launch.py`'s arguments on the real arm) |
 | `launch/rviz.launch.py` | RViz only, on a `move_group` already running (`make rviz-gui`) |
 | `.setup_assistant` | Lets MoveItConfigsBuilder and the Setup Assistant find the model and the SRDF |
 
@@ -96,6 +96,8 @@ make moveit RVIZ=false   # move_group only
 (`arm_driver`), no `/clock`. On FAIL it shuts down and `move_group` never starts, so MoveIt cannot take a simulation
 for the real arm. A goal moves the arm only while `mission` holds the control (ADR-0004): use `move_to_pose`, not RViz
 alone.
+
+After the check, `real.launch.py` also runs `lab_bench_scene.py`: the two table tops of the lab bench appear in the planning scene (green boxes in RViz), so MoveIt sees a pose in the table as a collision and plans over it. The arm's place on the bench is the launch arguments `robot_x`, `robot_y`, `robot_z` and `robot_yaw`. Their defaults are the measured ones ([braco_mission](../braco_mission/README.md#the-bench-and-the-spots)), equal to the simulation's (`test/test_moveit_config.py` keeps them equal). If the arm is moved on the bench, measure it again and pass the new values (`real.launch.py robot_x:=0.1`).
 
 ## Rules of the config
 

@@ -6,12 +6,13 @@
   Gazebo's origin is on the floor, under the gap, at the tables' rear edge (their short sides):
     x  from the rear edge along the gap (the arm's work area)
     y  across the gap (the gap is at y = 0)
-    z  up, the table top at 0.75 m
+    z  up, the table top at 0.74 m
 
   The arm is not here: launch/gazebo.launch.py spawns it on the table (robot_x, robot_y, robot_z,
-  robot_yaw). test_urdf.py keeps robot_z equal to the height of the table top.
+  robot_yaw). test_lab_bench.py keeps robot_z equal to the height of the table top.
 
-  UNMEASURED: every size of the table and its place (models/lab_table/model.sdf) are provisional.
+  Measured with a tape measure on the lab bench, 2026-11-30: two tables of 0.60 x 1.80 m with a
+  0.010 m gap (models/lab_table/model.sdf has the sizes).
 -->
 <sdf version="1.9">
   <world name="lab_bench">
@@ -75,18 +76,67 @@
       </link>
     </model>
 
-    <!-- The model's frame is on the floor under the table's centre, its 1.60 m side along its y:
-         turned 90 deg, that side runs along x here. Rear edge at x = 0, so each centre is at x = 0.80;
-         the 0.01 m gap at y = 0, so each centre is at y = +-(0.40 + 0.005). -->
+    <!-- The model's frame is on the floor under the table's centre, its 1.80 m side along its y:
+         turned 90 deg, that side runs along x here. Rear edge at x = 0, so each centre is at x = 0.90;
+         the 0.01 m gap at y = 0, so each centre is at y = +-(0.30 + 0.005). -->
     <include>
       <name>lab_table_left</name>
       <uri>model://lab_table</uri>
-      <pose>0.80 0.405 0 0 0 1.5708</pose>
+      <pose>0.90 0.305 0 0 0 1.5708</pose>
     </include>
     <include>
       <name>lab_table_right</name>
       <uri>model://lab_table</uri>
-      <pose>0.80 -0.405 0 0 0 1.5708</pose>
+      <pose>0.90 -0.305 0 0 0 1.5708</pose>
     </include>
+
+    <!-- The pick (orange) and place (blue) spots: flat marks on the table top, only a look (no
+         collision). Measured on the real arm, 2026-12-07, as the tool point over each mark in the
+         arm's base_link (braco_mission/README.md has the table); here in the world:
+           world x = robot_x + x in base_link   (robot_x = 0.090)
+           world y = robot_y + y in base_link   (robot_y = 0.0875)
+         The arm's yaw is 0, so no turn. Height: the table top, 0.74 m, plus 1 mm so the mark does
+         not flicker against it. test_lab_bench.py keeps each mark on a table and within the arm's
+         reach. -->
+    <model name="spot_pk1">
+      <static>true</static>
+      <pose>0.134 0.3345 0.741 0 0 0</pose>
+      <link name="link">
+        <visual name="mark">
+          <geometry><cylinder><radius>0.015</radius><length>0.002</length></cylinder></geometry>
+          <material><ambient>1 0.5 0 1</ambient><diffuse>1 0.5 0 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="spot_pk2">
+      <static>true</static>
+      <pose>0.323 0.2138 0.741 0 0 0</pose>
+      <link name="link">
+        <visual name="mark">
+          <geometry><cylinder><radius>0.015</radius><length>0.002</length></cylinder></geometry>
+          <material><ambient>1 0.5 0 1</ambient><diffuse>1 0.5 0 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="spot_pl1">
+      <static>true</static>
+      <pose>0.100 -0.1442 0.741 0 0 0</pose>
+      <link name="link">
+        <visual name="mark">
+          <geometry><cylinder><radius>0.015</radius><length>0.002</length></cylinder></geometry>
+          <material><ambient>0.2 0.4 1 1</ambient><diffuse>0.2 0.4 1 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="spot_pl2">
+      <static>true</static>
+      <pose>0.279 -0.0758 0.741 0 0 0</pose>
+      <link name="link">
+        <visual name="mark">
+          <geometry><cylinder><radius>0.015</radius><length>0.002</length></cylinder></geometry>
+          <material><ambient>0.2 0.4 1 1</ambient><diffuse>0.2 0.4 1 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
   </world>
 </sdf>
