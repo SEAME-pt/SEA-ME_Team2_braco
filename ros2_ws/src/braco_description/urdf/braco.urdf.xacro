@@ -47,7 +47,7 @@
        sits on top of the plate, 2 mm down in its pocket. Measured with a ruler, 2026-12-07:
        table -> bottom of the casing = 32 mm (the vendor mounts it at 30 mm, mycobot_280_pi URDF).
        In ros2_ws/src/mycobot_cpp/includes/mycobot.hpp that is BASE_HEIGHT_MM (table -> top of the
-       casing, 132 mm) minus CASING_HEIGHT_MM (100 mm).
+       casing, 142 mm) minus CASING_HEIGHT_MM (110 mm).
        test_urdf.py keeps g_base_height and mycobot.hpp within 1 mm. -->
   <xacro:property name="g_base_height" value="0.032"/>
   <!-- Plate thickness, from the vendor mesh (meshes/arm/g_base.dae, Elephant Robotics
