@@ -140,8 +140,9 @@ devices, and the node and its launch do not change. `braco_web` on the Pi reads 
 `/camera/image_raw/compressed` crosses the cable. Only compressed frames cross: a node that needs raw images decodes
 them on its own machine.
 
-The camera's bandwidth on the 100 Mb/s cable is not measured yet. Estimate only: 640×480 MJPG at 15 fps is a few
-Mb/s, while raw `rgb8` at that size and rate would be about 110 Mb/s, more than the cable.
+Measured, the compressed stream uses about 7% of the 100 Mb/s cable
+([network.md](../hardware/network.md#camera-over-the-cable)). Raw `rgb8` at 640×480 and 15 fps would be about
+110 Mb/s, more than the cable.
 
 ## Confirmation
 
@@ -154,8 +155,8 @@ Mb/s, while raw `rgb8` at that size and rate would be about 110 Mb/s, more than 
   `stress-ng`
 - Follow-up, not measured yet: unplug and replug the cable, what the arm and the nodes do, and the time until
   `/joint_states` is back on the Pi
-- Follow-up, not measured yet: camera bandwidth on the Pi (`ros2 topic bw /camera/image_raw/compressed`) and
-  the `/joint_states` rate on the Pi while the camera streams
+- Camera on the Pi, 2026-12-09: no frame lost, about 7.3 Mb/s, and `/joint_states` on the Pi unchanged while it
+  streams ([network.md](../hardware/network.md#camera-over-the-cable))
 - Follow-up, not checked yet: a browser on a PC drives `braco_web` on the Pi over the Wi-Fi
 
 ## Links
