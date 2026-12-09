@@ -44,11 +44,12 @@
 
   <!-- world: the table surface. The arm stands on the G-shape base (a 150 x 110 mm plate,
        clamped to the table with its black grip), and base_link (the bottom of the Jetson casing)
-       sits on top of the plate, 2 mm down in its pocket. Measured: table -> top of the casing
-       = 140 mm (BASE_HEIGHT_MM in ros2_ws/src/mycobot_cpp/includes/mycobot.hpp), minus the 109.7 mm casing
-       (CASING_HEIGHT_MM) = 30.3 mm; the vendor mounts it at 30 mm (mycobot_280_pi URDF).
+       sits on top of the plate, 2 mm down in its pocket. Measured with a ruler, 2026-12-07:
+       table -> bottom of the casing = 32 mm (the vendor mounts it at 30 mm, mycobot_280_pi URDF).
+       In ros2_ws/src/mycobot_cpp/includes/mycobot.hpp that is BASE_HEIGHT_MM (table -> top of the
+       casing, 142 mm) minus CASING_HEIGHT_MM (110 mm).
        test_urdf.py keeps g_base_height and mycobot.hpp within 1 mm. -->
-  <xacro:property name="g_base_height" value="0.030"/>
+  <xacro:property name="g_base_height" value="0.032"/>
   <!-- Plate thickness, from the vendor mesh (meshes/arm/g_base.dae, Elephant Robotics
        mycobot_280_pi/G_base.dae). Only for the collision box and the inertia. -->
   <xacro:property name="g_base_thickness" value="0.032"/>
@@ -102,12 +103,12 @@
     <!-- The look of the lab bench's mount, in simulation only: a grey pedestal. Only the look: its
          height is g_base_height, so the kinematics and the table-clearance check stay those of the
          measured mount, and the collision is the box below.
-         UNMEASURED: the 140 x 160 mm footprint. -->
+         The 110 x 150 mm footprint of the real plate, measured with a tape measure on 2026-11-30. -->
     <xacro:if value="$(arg gazebo)">
       <visual name="pedestal">
         <origin xyz="0 0 ${g_base_height / 2}" rpy="0 0 0"/>
         <geometry>
-          <box size="0.140 0.160 ${g_base_height}"/>
+          <box size="0.110 0.150 ${g_base_height}"/>
         </geometry>
         <material name="pedestal_grey">
           <color rgba="0.45 0.45 0.47 1"/>

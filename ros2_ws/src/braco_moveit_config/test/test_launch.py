@@ -205,8 +205,10 @@ def real_check(real_ld):
 
 
 def test_real_arguments(real, real_ld):
-    """Default rviz to true and the domain check to the repository's script."""
-    assert arguments(real_ld) == {'rviz': 'true', 'domain_check': real.DOMAIN_CHECK}
+    """Default rviz to true, the domain check to the repository's script, the arm's bench pose."""
+    assert arguments(real_ld) == {
+        'rviz': 'true', 'domain_check': real.DOMAIN_CHECK,
+        'robot_x': '0.090', 'robot_y': '0.0875', 'robot_z': '0.74', 'robot_yaw': '0.0'}
 
 
 def test_real_runs_only_the_domain_check_first(real_ld):
@@ -218,10 +220,10 @@ def test_real_runs_only_the_domain_check_first(real_ld):
 
 
 def test_real_check_pass_starts_moveit(real_ld):
-    """Domain check PASS: move_group and RViz (rviz arg) start, no lab bench scene."""
+    """Domain check PASS: move_group, RViz (rviz arg) and the lab bench scene start."""
     check, check_handler = real_check(real_ld)
     started = check_handler.handle(exited(check, 0), LaunchContext())
-    assert executables(started) == ['move_group', 'rviz2']
+    assert executables(started) == ['move_group', 'rviz2', 'lab_bench_scene.py']
     rviz = of_type(started, Node)[1]
     assert rviz_enabled(rviz, 'true')
     assert not rviz_enabled(rviz, 'false')

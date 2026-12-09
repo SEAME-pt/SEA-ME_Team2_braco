@@ -13,7 +13,7 @@
 
 import { JOINT_LIMITS } from "./specs.js";
 
-export const BASE_HEIGHT_MM = 30;     // g_base_height: world (table) -> base_link
+export const BASE_HEIGHT_MM = 32;     // g_base_height: world (table) -> base_link
 export const TCP_LENGTH_MM = 130;     // tcp_length: tool0 -> tcp
 export const FLANGE_YAW_DEG = -45;    // link6 -> tool0
 export const ELBOW_MAX_DEG = 20;      // braco_mission's elbow_max_deg
