@@ -188,7 +188,8 @@ def test_bench_is_in_the_model_and_checked_against_every_moving_link(model, srdf
 def test_rviz_loads_the_model_move_group_runs():
     # #123: rviz.launch.py built the model without the actuated gripper while sim.launch.py's
     # move_group had it; RViz died on the first planning scene (finger joints unknown). Both
-    # must process braco.urdf.xacro with the same mappings, those of gazebo.launch.py.
+    # must process the model (braco_workcell's workcell.urdf.xacro) with the same mappings,
+    # those of gazebo.launch.py.
     def mappings(launch_file):
         with open(os.path.join(PACKAGE_DIR, 'launch', launch_file), encoding='utf-8') as f:
             found = re.findall(r'mappings=(\{[^}]*\})', f.read())

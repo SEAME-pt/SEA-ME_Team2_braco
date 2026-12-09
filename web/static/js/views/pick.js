@@ -22,10 +22,11 @@ const Z_MIN = 20, Z_MAX = 250, APPROACH_MIN = 20, APPROACH_MAX = 100;
 const DEFAULTS = {            // the Gazebo demo of braco_mission/README.md
   pick: [200, -40, 25], place: [200, 80, 25], approach: 50,
 };
-// The lab bench of the Gazebo world (braco_simulation/worlds/lab_bench.sdf) in `world`, mm:
-// two tables side by side, their near edge 70 mm behind the base, a gap at y = -85.
-const TABLE_NEAR_X = -70;
-const TABLE_GAP = [-90, -80];
+// The lab bench in `world`, mm: two tables side by side, their near edge 90 mm behind the base,
+// a 10 mm gap centred 87.5 mm towards -y. Copied from braco_workcell's workcell.urdf.xacro
+// (arm_from_rear_edge, arm_from_gap, table_gap): change them together.
+const TABLE_NEAR_X = -90;
+const TABLE_GAP = [-92.5, -82.5];
 const STORE_KEY = "braco-pick-place";
 
 const STAGE_LABELS = {
