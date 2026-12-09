@@ -29,3 +29,16 @@ without distortion: `f = (width / 2) / tan(hfov_deg / 2)`, centre in the middle 
 Starts with the whole system (`make up`); by hand: `ros2 run braco_camera camera --ros-args -p device:=/dev/video0`.
 In the `real` container the host's `/dev` is mounted at `/run/hostdev`, so the camera can be plugged in after
 the container started ([docker/compose.yml](../../../docker/compose.yml)).
+
+**View it** (PC): `make camera-gui` opens RViz with the image, the arm model and the camera frames on the real arm's
+domain; `make camera-gui SIM=1` on the running simulation. The Camera display draws the model over the image, a
+check of `camera_link`. View only: no RViz tool that publishes.
+
+| File | |
+|---|---|
+| `scripts/camera.py` | the node |
+| `rviz/camera.rviz` | the RViz view of `make camera-gui` |
+| `test/test_camera.py` | frames and `camera_info`, without a camera or ROS graph |
+| `test/test_rviz.py` | the view's QoS, description source and tools |
+
+**Test:** `make test`, or `colcon test --packages-select braco_camera` in `make shell`.

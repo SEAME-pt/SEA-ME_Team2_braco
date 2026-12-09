@@ -190,7 +190,7 @@ braco_camera braco_hardware braco_description ◄┄ braco_simulation, braco_mov
 | | PC | Jetson Nano |
 |---|---|---|
 | Image | `braco-image/pc` | `braco-image/jetson` |
-| `dev` | stays up: shell, build, test, RViz2, PlotJuggler, web page, `make moveit` (`move_group` for the real arm) | throw-away (`run --rm`): build, shell |
+| `dev` | stays up: shell, build, test, RViz2 (`make camera-gui`: camera image and frames), PlotJuggler, web page, `make moveit` (`move_group` for the real arm) | throw-away (`run --rm`): build, shell |
 | System | `sim` (optional, `SIM=1`): Gazebo + controllers + `move_group` (`SIM_MOVEIT=true`, the default) | `real`: `arm_driver`, `temperature_monitor`, `joystick_teleop`, `camera`, `robot_state_publisher`, `ros2_control_node`; `make zero` / `park` / `resume` / `bench` / `fault` run in it |
 | ROS domain | per teammate, 20–29 (27 if unlisted; 28 the `braco_hardware` test, 29 the MoveIt launch test) | 22 |
 | Page source | `ARM_SOURCE=gazebo` | `ARM_SOURCE=ros` |
