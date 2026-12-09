@@ -281,6 +281,9 @@ def test_gazebo_wrist_camera_matches_the_real_camera():
     assert int(image.find('width').text) == real['width']
     assert int(image.find('height').text) == real['height']
     assert float(sensor.find('update_rate').text) == real['fps']
+    # The real camera's default camera_info uses the same field of view
+    assert float(sensor.find('camera/horizontal_fov').text) == \
+        pytest.approx(math.radians(real['hfov_deg']))
     assert load_urdf().find('.//sensor') is None   # the real arm's model has no sensor
 
 

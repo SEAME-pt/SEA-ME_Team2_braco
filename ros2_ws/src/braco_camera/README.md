@@ -6,6 +6,7 @@ page (and later the vision nodes) subscribe to its topic.
 | | Name |
 |---|---|
 | pub | `/camera/image_raw/compressed` (`sensor_msgs/CompressedImage`, `format: jpeg`, sensor-data QoS) |
+| pub | `/camera/camera_info` (`sensor_msgs/CameraInfo`, reliable), same header as each image |
 
 The camera is asked for MJPG, so its JPEG frames are published as they come, without decoding them (cheap on the
 Nano); a camera that only gives raw frames is encoded here. Without the camera (unplugged, wrong device) the node
@@ -19,6 +20,11 @@ keeps running and tries again every `reopen_s`: the arm never depends on it.
 | `jpeg_quality` | `80` | only for cameras without MJPG |
 | `frame_id` | `camera_optical_frame` | the image's frame (z forward, x right, y down; REP-103), as in the model |
 | `reopen_s` | `2.0` | retry period without a camera |
+| `hfov_deg` | `60.0` | horizontal field of view for the default intrinsics; not measured, same as the Gazebo camera |
+| `camera_info_url` | `''` | `camera_calibration` YAML (`file://...`); empty, unreadable or of another image size: default intrinsics |
+
+`camera_info`'s size is the one the camera gave, not the one asked for. The default intrinsics are a pinhole camera
+without distortion: `f = (width / 2) / tan(hfov_deg / 2)`, centre in the middle of the image.
 
 Starts with the whole system (`make up`); by hand: `ros2 run braco_camera camera --ros-args -p device:=/dev/video0`.
 In the `real` container the host's `/dev` is mounted at `/run/hostdev`, so the camera can be plugged in after

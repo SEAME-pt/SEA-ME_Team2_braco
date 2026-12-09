@@ -36,3 +36,5 @@ camera:
     fps: 15.0                 # the most it publishes on /camera/image_raw/compressed
     jpeg_quality: 80          # only for cameras without MJPG (MJPG frames are sent as they come)
     reopen_s: 2.0             # without a camera: try again this often
+    hfov_deg: 60.0            # default intrinsics only; NOT MEASURED, same as Gazebo's wrist camera
+    camera_info_url: ''       # camera_calibration YAML (file://...); '' = default intrinsics

@@ -13,13 +13,14 @@
 # limitations under the License.
 
 """
-The camera node's frame handling, without a camera or a ROS graph.
+The camera node's frame handling and camera_info, without a camera or a ROS graph.
 
 scripts/camera.py is installed as a program, not a Python package, so it is
 loaded from its path. Importing it does not start ROS: only main() does.
 """
 
 import importlib.util
+import math
 from pathlib import Path
 
 import cv2
@@ -70,3 +71,78 @@ def test_frame_period_is_at_most_one_second(fps):
 def test_frame_period():
     """At 10 fps a frame every 0.1 s."""
     assert camera.frame_period(10) == pytest.approx(0.1)
+
+
+# camera_calibration's YAML, 320x240
+CALIBRATION = """\
+image_width: 320
+image_height: 240
+camera_name: braco
+camera_matrix: {rows: 3, cols: 3, data: [300.0, 0.0, 161.0, 0.0, 301.0, 119.0, 0.0, 0.0, 1.0]}
+distortion_model: plumb_bob
+distortion_coefficients: {rows: 1, cols: 5, data: [0.1, -0.2, 0.0, 0.0, 0.0]}
+rectification_matrix: {rows: 3, cols: 3, data: [1, 0, 0, 0, 1, 0, 0, 0, 1]}
+projection_matrix: {rows: 3, cols: 4, data: [299.0, 0, 160.0, 0, 0, 300.0, 120.0, 0, 0, 0, 1, 0]}
+"""
+
+
+@pytest.fixture
+def calibration_file(tmp_path):
+    path = tmp_path / 'camera.yaml'
+    path.write_text(CALIBRATION)
+    return path
+
+
+def test_default_intrinsics_640x480_at_60_deg():
+    """Pinhole like Gazebo's: f = (w/2) / tan(hfov/2), centre in the middle, no distortion."""
+    info = camera.camera_info(640, 480, 60.0)
+    f = 320.0 / math.tan(math.radians(30.0))
+    assert (info.width, info.height) == (640, 480)
+    assert list(info.k) == pytest.approx([f, 0, 320, 0, f, 240, 0, 0, 1])
+    assert list(info.p) == pytest.approx([f, 0, 320, 0, 0, f, 240, 0, 0, 0, 1, 0])
+    assert list(info.r) == [1, 0, 0, 0, 1, 0, 0, 0, 1]
+    assert info.distortion_model == 'plumb_bob' and list(info.d) == [0.0] * 5
+
+
+def test_default_intrinsics_follow_the_image_size():
+    """A camera that gives another size gets intrinsics of that size."""
+    info = camera.camera_info(320, 240, 90.0)
+    assert list(info.k) == pytest.approx([160, 0, 160, 0, 160, 120, 0, 0, 1])
+
+
+@pytest.mark.parametrize('url', ['{}', 'file://{}'])
+def test_calibration_is_loaded(calibration_file, url):
+    """A path or a file:// URL; used for images of its size."""
+    calib = camera.load_calibration(url.format(calibration_file))
+    info = camera.camera_info(320, 240, 60.0, calib)
+    assert list(info.k) == [300.0, 0.0, 161.0, 0.0, 301.0, 119.0, 0.0, 0.0, 1.0]
+    assert list(info.d) == [0.1, -0.2, 0.0, 0.0, 0.0]
+    assert list(info.p)[:3] == [299.0, 0.0, 160.0]
+
+
+def test_calibration_of_another_size_is_not_used(calibration_file):
+    """Intrinsics only fit the size they were measured at: defaults instead."""
+    calib = camera.load_calibration(str(calibration_file))
+    info = camera.camera_info(640, 480, 60.0, calib)
+    assert list(info.k) == list(camera.camera_info(640, 480, 60.0).k)
+
+
+def test_no_calibration_url():
+    assert camera.load_calibration('') is None
+
+
+def test_missing_calibration_file(tmp_path):
+    with pytest.raises(OSError):
+        camera.load_calibration(str(tmp_path / 'none.yaml'))
+
+
+@pytest.mark.parametrize('text, error', [
+    ('image_width: 320\n', KeyError),
+    (CALIBRATION.replace('data: [1, 0, 0, 0, 1, 0, 0, 0, 1]', 'data: [1, 0]'), ValueError),
+])
+def test_bad_calibration_file(tmp_path, text, error):
+    """A file with a missing key or a wrong matrix size is refused."""
+    path = tmp_path / 'bad.yaml'
+    path.write_text(text)
+    with pytest.raises(error):
+        camera.load_calibration(str(path))
