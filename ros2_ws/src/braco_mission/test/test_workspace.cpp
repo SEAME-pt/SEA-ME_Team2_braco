@@ -20,6 +20,7 @@
 #include <fstream>
 #include <string>
 
+#include "braco_mission/pick_and_place.hpp"
 #include "braco_mission/workspace.hpp"
 
 using braco_mission::check_reach;
@@ -285,4 +286,30 @@ TEST(SpotTarget, OutOfReachWithTheObjectAndApproachIsRefused)
   const std::string why = spot_target(w, "pk1", tall, 0.1, tcp);
   EXPECT_TRUE(contains(why, "spot 'pk1': too high")) << why;
   EXPECT_DOUBLE_EQ(tcp.position.x, 9.0);   // untouched on a refusal
+}
+
+// ---- the package's config/workspace.yaml ----------------------------------------------------
+
+TEST(PackageWorkspace, LoadsWithTheMeasuredSpots)
+{
+  const Workspace w = load_workspace(WORKSPACE_YAML);
+  EXPECT_EQ(w.frame, "base_link");
+  for (const char * name : {"pk1", "pk2", "pl1", "pl2"}) {
+    EXPECT_EQ(w.spots.count(name), 1u) << name;
+  }
+  EXPECT_EQ(w.objects.count("block"), 1u);
+}
+
+TEST(PackageWorkspace, EveryObjectReachesEverySpot)
+{
+  // With the default approach height: any pick to any place can run
+  const double approach_m = braco_mission::PickPlaceRequest{}.approach_height_m;
+  const Workspace w = load_workspace(WORKSPACE_YAML);
+  for (const auto & object : w.objects) {
+    for (const auto & spot : w.spots) {
+      Pose tcp{};
+      EXPECT_EQ(spot_target(w, spot.first, object.second, approach_m, tcp), "")
+        << object.first << " at " << spot.first;
+    }
+  }
 }

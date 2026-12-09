@@ -73,6 +73,9 @@ if(BUILD_TESTING)
   target_link_libraries(test_pick_and_place braco_mission_core)
   ament_add_gtest(test_workspace test/test_workspace.cpp)
   target_link_libraries(test_workspace braco_mission_core)
+  # The package's own config/workspace.yaml must load: a bad edit fails make test, not a demo
+  target_compile_definitions(test_workspace PRIVATE
+    WORKSPACE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/config/workspace.yaml")
 
   # The node with a fake MotionGroup, TF and /arm/take_control in-process; its own ROS graph
   find_package(ament_cmake_ros REQUIRED)
