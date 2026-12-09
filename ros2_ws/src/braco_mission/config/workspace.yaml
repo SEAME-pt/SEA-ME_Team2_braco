@@ -1,4 +1,4 @@
-# The named spots and objects of /pick_and_place: a goal asks for "pk1 to pl2 with the block"
+# The named spots and objects of /pick_and_place: a goal asks for "pk1 to pl2 with the cube"
 # instead of coordinates. Read by the move_to_pose node at start (workspace.cpp): an unknown key,
 # a missing value or a spot out of `reach` stops the node there.
 #
@@ -33,10 +33,12 @@ spots:
 #                         gripper stalls on the object before it gets there
 #   max_velocity_scaling  a cap on the node's velocity scaling while it runs, in (0, 1]
 objects:
-  # braco_simulation's models/pick_block (Gazebo). The spots' tcp is 14 to 19 mm above the
-  # table: +10 mm puts it 24 to 29 mm up, about the block's middle (the Gazebo demo used 25 mm).
-  block:
-    size_m: [0.02, 0.02, 0.04]
+  # The team's cube, 34 x 34 x 34 mm (measured 2026-12-09). The spots' tcp is 14 to 19 mm above
+  # the table: +10 mm puts it 24 to 29 mm up, the cube's upper half. Not lower: the open fingertips
+  # reach ~15 mm below the tcp and the table is in MoveIt's planning scene, so the line down stops
+  # short. Fits the open gripper; in Gazebo the close does not stall on it (2026-12-09).
+  cube:
+    size_m: [0.034, 0.034, 0.034]
     grasp_height_m: 0.010
     gripper_open: 1.0
     gripper_closed: 0.0
