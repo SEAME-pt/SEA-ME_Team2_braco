@@ -191,6 +191,7 @@ against the real arm (Gazebo on this shell's `ROS_DOMAIN_ID`, e.g. 27; the real 
 
 - [x] **Lab bench**: the tables' size and height, the arm's place on the table and the pedestal's footprint and
   height (32 mm) are measured: [braco_mission](../../ros2_ws/src/braco_mission/README.md#the-bench-and-the-spots).
+  The bench is in the model: [braco_workcell](../../ros2_ws/src/braco_workcell/README.md).
 - [x] **Velocity** of each joint (`sim_to_real.py velocity`): each joint across a known range at speeds 25/50/75/100,
   timed from `/joint_states`. Results in "Limits" above; `joint_velocity` per joint in `mycobot_280.urdf.xacro`.
 - [x] **Effort**: no datasheet published; approximation from the rated payload (see "Limits"), marked as such.

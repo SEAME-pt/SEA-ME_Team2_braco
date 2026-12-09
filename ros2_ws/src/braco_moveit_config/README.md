@@ -1,6 +1,7 @@
 # braco_moveit_config
 
-MoveIt 2 configuration of the braco arm: MoveIt loads the model of `braco_description`, plans for the group `arm`
+MoveIt 2 configuration of the braco arm: MoveIt loads the model of `braco_workcell` (the arm of `braco_description` on
+the lab bench), plans for the group `arm`
 (joint1..joint6, for the tool tip `tcp`) within the same joint limits as the rest of the stack, and sends the plans
 to `arm_controller`.
 
@@ -16,12 +17,11 @@ needs, without MoveIt 2 ([architecture.md](../../../docs/architecture/architectu
 | `config/kinematics.yaml` | IK of `arm`: KDL, timeout and resolution |
 | `config/joint_limits.yaml` | Position limits = `JOINT_LIMITS` of `mycobot.hpp`; velocity measured on the real arm (from the URDF); acceleration UNMEASURED (5 rad/s²); default scaling 0.1 (ADR-0004: the real arm) |
 | `config/moveit_controllers.yaml` | `arm_controller`, `FollowJointTrajectory` on `/arm_controller/follow_joint_trajectory` |
-| `config/braco.urdf.xacro` | The demo's model: `braco_description`'s `braco.urdf.xacro` + a `mock_components/GenericSystem` `<ros2_control>` |
+| `config/braco.urdf.xacro` | The demo's model: `braco_workcell`'s `workcell.urdf.xacro` + a `mock_components/GenericSystem` `<ros2_control>` |
 | `config/moveit.rviz` | RViz with the MotionPlanning panel on `arm` |
 | `launch/demo.launch.py` | ros2_control with the mock hardware, then `move_group` and RViz once `arm_controller` is active |
-| `launch/sim.launch.py` | Gazebo (`braco_simulation`'s `gazebo.launch.py`), then the domain check (`--target sim`), then `move_group`, RViz and `lab_bench_scene.py` once `arm_controller` is active |
-| `launch/real.launch.py` | The real arm, from the PC: the domain check (`--target real`), then `move_group`, RViz and `lab_bench_scene.py` (`make moveit`) |
-| `scripts/lab_bench_scene.py` | Adds the lab bench's table tops to `move_group`'s planning scene, read from `braco_simulation`'s `lab_bench.sdf` and `lab_table/model.sdf` and placed with the arm's pose on the bench (`robot_x/y/z/yaw`: the spawn pose in the simulation, `real.launch.py`'s arguments on the real arm) |
+| `launch/sim.launch.py` | Gazebo (`braco_simulation`'s `gazebo.launch.py`), then the domain check (`--target sim`), then `move_group` and RViz once `arm_controller` is active |
+| `launch/real.launch.py` | The real arm, from the PC: the domain check (`--target real`), then `move_group` and RViz (`make moveit`) |
 | `launch/rviz.launch.py` | RViz only, on a `move_group` already running (`make rviz-gui`) |
 | `.setup_assistant` | Lets MoveItConfigsBuilder and the Setup Assistant find the model and the SRDF |
 
@@ -62,9 +62,9 @@ In RViz, panel **MotionPlanning** > tab **Planning**: *Goal State* `home` or `pa
 goes to `/arm_controller/follow_joint_trajectory` and the arm moves in Gazebo; `/joint_states` follows it. Everything
 runs on simulated time (`use_sim_time`). Closing a window leaves the simulation running.
 
-The two table tops show in RViz as green boxes: `lab_bench_scene.py` adds them to the planning scene once
-`move_group` is up, so MoveIt refuses a goal in the table (`GOAL_STATE_INVALID`) or plans around it. The scene lives in
-`move_group`: if only `move_group` restarts, run the script again (its docstring has the command).
+The two tables of the lab bench are links of the model (`lab_table_left`, `lab_table_right`, from `braco_workcell`), so
+RViz shows them with the arm and MoveIt refuses a goal in the table (`GOAL_STATE_INVALID`) or plans around it. They are
+there from the start, also after a restart of `move_group`.
 
 Without the `sim` container, `sim.launch.py` runs the whole thing in one launch, in a dev shell:
 
@@ -97,7 +97,7 @@ make moveit RVIZ=false   # move_group only
 for the real arm. A goal moves the arm only while `mission` holds the control (ADR-0004): use `move_to_pose`, not RViz
 alone.
 
-After the check, `real.launch.py` also runs `lab_bench_scene.py`: the two table tops of the lab bench appear in the planning scene (green boxes in RViz), so MoveIt sees a pose in the table as a collision and plans over it. The arm's place on the bench is the launch arguments `robot_x`, `robot_y`, `robot_z` and `robot_yaw`. Their defaults are the measured ones ([braco_mission](../braco_mission/README.md#the-bench-and-the-spots)), equal to the simulation's (`test/test_moveit_config.py` keeps them equal). If the arm is moved on the bench, measure it again and pass the new values (`real.launch.py robot_x:=0.1`).
+The model is `braco_workcell`'s, the one the Jetson publishes: the two tables of the lab bench are in it, so MoveIt sees a pose in the table as a collision and plans over it. The arm's place on the bench is measured ([braco_mission](../braco_mission/README.md#the-bench-and-the-spots)) and written once, in `workcell.urdf.xacro`. If the arm is moved on the bench, measure it again and change it there: the simulation and the real arm follow.
 
 ## Rules of the config
 
@@ -119,13 +119,17 @@ ros2 run moveit_setup_assistant collisions_updater --urdf /tmp/braco_moveit.urdf
   --srdf config/braco.srdf --output config/braco.srdf --always --keep --trials 100000
 ```
 
-`collisions_updater` rewrites the file without its comments: restore them from git after it runs.
+`collisions_updater` rewrites the file without its comments: restore them from git after it runs. The model has the
+bench's tables: keep only the hand-set pairs of the mount (`g_base`, `base_link`) against them. A pair of a moving link
+and a table that the updater marks `Never` turns off the check that keeps plans above the bench, and
+`test_moveit_config.py` fails on it.
 
 ## Tests
 
 `test/test_moveit_config.py` (`colcon test --packages-select braco_moveit_config`): the SRDF names exist in the
 model, `arm` is joint1..joint6, `home`/`park` match `mycobot.hpp` and lie inside `joint_limits.yaml`, the MoveIt
-controller matches `braco_description/config/controllers.yaml`, and the mock `<ros2_control>` matches the Gazebo one.
+controller matches `braco_description/config/controllers.yaml`, the mock `<ros2_control>` matches the Gazebo one, and
+the SRDF turns off only the mount's checks against the bench's tables (every link that moves is still checked).
 
 `test/test_plan_execute.launch.py` runs `demo.launch.py` headless, plans and executes to `park`, and checks the result
 and the final `/joint_states` (120 s timeout). It fails on a config MoveIt cannot plan or execute with, which the

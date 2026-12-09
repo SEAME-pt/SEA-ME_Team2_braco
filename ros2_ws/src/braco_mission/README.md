@@ -239,20 +239,20 @@ block ended upright 5 to 12 mm from the place pose (it slides a little between t
 ```bash
 make up SIM=1                                   # Gazebo + move_group, headless
 make shell                                      # then, in it: ros2 launch braco_mission move_to_pose.launch.py
-# The block at the pick pose: the robot's world frame is Gazebo's (0.090, 0.0875, 0.74), the block's centre 20 mm up
-make run CMD='GZ_PARTITION=braco-sim ros2 run ros_gz_sim create -world lab_bench -name pick_block -x 0.29 -y 0.0475 -z 0.76 \
+# The block at the pick pose: Gazebo's origin is the robot's world frame, the block's centre 20 mm up
+make run CMD='GZ_PARTITION=braco-sim ros2 run ros_gz_sim create -world lab_bench -name pick_block -x 0.20 -y -0.04 -z 0.02 \
   -file /ws/install/braco_simulation/share/braco_simulation/models/pick_block/model.sdf'
 make run CMD='ros2 action send_goal --feedback /pick_and_place braco_interfaces/action/PickAndPlace "{
   pick:  {header: {frame_id: world}, pose: {position: {x: 0.20, y: -0.04, z: 0.025}, orientation: {x: 1.0, w: 0.0}}},
   place: {header: {frame_id: world}, pose: {position: {x: 0.20, y: 0.08, z: 0.025}, orientation: {x: 1.0, w: 0.0}}}}"'
-make run CMD='GZ_PARTITION=braco-sim gz model -m pick_block -p'   # the block now: about (0.29, 0.1675, 0.76)
+make run CMD='GZ_PARTITION=braco-sim gz model -m pick_block -p'   # the block now: about (0.20, 0.08, 0.02)
 ```
 
 `make gaze-gui` shows it. What the poses need:
 
 - The orientation `{x: 1, w: 0}` points the `tcp` down; the fingers then close along x.
 - The `tcp` at 25 mm above the table, the block's middle. The open fingertips reach about 15 mm below the `tcp` and
-  the table is in MoveIt's planning scene, so a line lower than that stops short (`only 90% of the path planned`).
+  the table is in MoveIt's model, so a line lower than that stops short (`only 90% of the path planned`).
 - Both poses away from the gap between the two tables (robot y = -0.0875).
 - In Gazebo the gripper closes at about 0.1 rad/s and its controller ends a squeeze when the joint stops (stall), so
   `gripper_timeout_s` is 15 s and `stall_velocity_threshold` is 0.02 in `braco_description`'s `controllers.yaml`.
@@ -299,9 +299,10 @@ Position only: send the orientation as all zeros. Checked in Gazebo (2026-11-10)
 
 ## The bench and the spots
 
-The arm works on a bench of two tables with a narrow gap. MoveIt has the two table tops in its planning scene
-([braco_moveit_config](../braco_moveit_config/README.md#run-on-the-real-arm)) and the Gazebo world has the same bench
-([braco_simulation](../braco_simulation/README.md#the-lab-bench)). The spots are marks on the table: a real object
+The arm works on a bench of two tables with a narrow gap. The two tables are part of the robot model,
+[`braco_workcell`](../braco_workcell/README.md), so MoveIt, Gazebo and the real arm's TF all have the same bench
+([braco_moveit_config](../braco_moveit_config/README.md#run-on-the-real-arm),
+[braco_simulation](../braco_simulation/README.md#the-lab-bench)). The spots are marks on the table: a real object
 put on a mark is where the arm expects it.
 
 Two frames:
@@ -335,19 +336,17 @@ plate under it (11 x 15 cm) by about 5 mm in x and 7.5 mm in y: the model ignore
    again.
 2. Measure the tables (size, thickness, height of the top), the gap, and the arm's place from the rear edge and the gap.
 3. Write the numbers where they live:
-   - tables: `models/lab_table/model.sdf` (size) and `worlds/lab_bench.sdf` (place), in `braco_simulation`;
-   - arm: `robot_x`, `robot_y`, `robot_z` and `robot_yaw` in `braco_simulation`'s `launch/gazebo.launch.py` and
-     `braco_moveit_config`'s `launch/real.launch.py` (a test keeps the two equal);
-   - spots: their marks in `worlds/lab_bench.sdf`, and the table below.
-4. `make test`. Then, with `move_group` running (`make moveit` on the real arm, the `sim` container in simulation),
-   ask for the planning scene:
+   - tables and the arm's place: the properties at the top of `braco_workcell`'s `urdf/workcell.urdf.xacro`, once
+     (MoveIt, Gazebo and the real arm read that file);
+   - spots: their marks in `braco_simulation`'s `worlds/lab_bench.sdf` (x and y in `base_link`), and the table below.
+4. `make test`. Then, with the system running (`make up` on the Jetson, the `sim` container in simulation), ask TF
+   where a table is:
 
    ```bash
-   make run CMD='ros2 service call /get_planning_scene moveit_msgs/srv/GetPlanningScene "{components: {components: 16}}"'
+   make run CMD='ros2 run tf2_ros tf2_echo world lab_table_left'   # the centre of its top board
    ```
 
-   It lists `lab_table_left` and `lab_table_right` with their sizes. Foxglove's 3D panel does not draw a planning
-   scene; RViz does (green boxes).
+   RViz shows `lab_table_left` and `lab_table_right` with the arm's model.
 
 ### The spots (measured 2026-12-07)
 

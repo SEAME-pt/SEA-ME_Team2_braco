@@ -1,7 +1,8 @@
 # braco_simulation
 
-The braco arm in Gazebo, on the PC, standing on a copy of the lab bench. It uses the robot model of
-[`braco_description`](../braco_description/README.md) and the same controllers as the real arm.
+The braco arm in Gazebo, on the PC, standing on a copy of the lab bench. It spawns the model of
+[`braco_workcell`](../braco_workcell/README.md) (the arm of [`braco_description`](../braco_description/README.md) and
+the bench's tables) and runs the same controllers as the real arm.
 
 - Runs on the **PC only**: the Jetson has no Gazebo and never builds this package
 - `braco_bringup` starts it with `sim:=true` (the `sim` container, `make up SIM=1`)
@@ -12,11 +13,10 @@ The braco arm in Gazebo, on the PC, standing on a copy of the lab bench. It uses
 
 | File | What it does |
 |---|---|
-| `launch/gazebo.launch.py` | Starts Gazebo with the lab bench, puts the arm on the table and starts the controllers |
+| `launch/gazebo.launch.py` | Starts Gazebo with the lab bench world, spawns the arm and the tables at its origin and starts the controllers |
 | `launch/gazebo_gui.launch.py` | Only the Gazebo window, on a simulation already running (`make gaze-gui`) |
 | `config/gazebo_gui.config` | The Gazebo window's first view, close to the arm |
-| `worlds/lab_bench.sdf` | The scene: floor, light, the two tables of the real bench; Bullet physics and the camera's Sensors system |
-| `models/lab_table/` | One table of the bench (static, the top collides) |
+| `worlds/lab_bench.sdf` | The world around the bench: floor, light, the spots; Bullet physics and the camera's Sensors system. The tables are in the model |
 | `models/pick_block/` | The pick-and-place demo's object: a 20 x 20 x 40 mm block of 20 g, high friction, spawned by hand at the pick pose ([braco_mission](../braco_mission/README.md#demo-in-gazebo)) |
 | `scripts/move_joint.py` | Moves one joint (`move_joint.py 2 30`: joint2 to 30°) |
 | `scripts/move_arm_example.py` | A few poses, written once: copy it to make your own |
@@ -94,22 +94,23 @@ them, next to the gap, facing the table top.
 
 | Point | What to know |
 |---|---|
-| Gazebo's origin | On the floor, under the gap, at the rear edge. x along the gap, y across it, z up. The top is at 0.74 m |
-| The model's `world` frame | Stays the table surface: TF, MoveIt and the table-clearance check do not change. Only the spawn pose places the arm |
+| Gazebo's origin | The model's `world` frame: the table surface under the arm. x the arm's front, along the tables; y across the gap; z up. The floor is 0.74 m below |
+| The tables | Part of the model, `braco_workcell`'s `workcell.urdf.xacro`: the bench's measurements live there only, and MoveIt and the real arm read the same file. The model spawns at the origin |
 | The pedestal | Grey, only the look of `g_base` with `gazebo:=true`, as tall as the real mount (32 mm) |
 | Collisions | The table stops the arm in Gazebo and `arm_controller` ends the goal as failed (`PATH_TOLERANCE_VIOLATED` or `GOAL_TOLERANCE_VIOLATED`; through MoveIt, `CONTROL_FAILED`): within 0.3 rad of the trajectory while moving, within 0.07 rad of the last point 0.5 s after it (`constraints` in `controllers.yaml`) |
-| MoveIt knows the table | `braco_moveit_config`'s `sim.launch.py` adds the table tops to the planning scene (`lab_bench_scene.py`, read from `lab_bench.sdf` and `lab_table/model.sdf`): MoveIt refuses a goal in the table (`GOAL_STATE_INVALID`) or plans around it. Their top is the table surface, not the real arm's 5 mm margin (`TABLE_MARGIN_MM`): `arm_driver` still refuses that part |
+| MoveIt knows the table | The tables are in the model MoveIt plans with (`braco_workcell`): MoveIt refuses a goal in the table (`GOAL_STATE_INVALID`) or plans around it. Their top is the table surface, not the real arm's 5 mm margin (`TABLE_MARGIN_MM`): `arm_driver` still refuses that part |
 | The gripper | Moves only here (`gripper_actuated:=true`, `gripper_action_controller`); Bullet Featherstone enforces its five mimic joints. On the real arm the fingers stay fixed |
 | Wrist camera | A sensor at `camera_link`, 640×480 at 15 Hz like the real one, on the real camera's topics, so the web page shows it as is. Field of view (60°) `UNMEASURED`. Renders on the GPU, also with `gui:=false` |
 | One simulation per domain | `gazebo.launch.py` (and `sim.launch.py`) refuses to start when a `/controller_manager` already runs (e.g. the `sim` container): use that one, or `make down` first |
-| Measured | The tables' size and the arm's place come from the real bench: [braco_mission](../braco_mission/README.md#the-bench-and-the-spots). The grey pedestal is the plate's footprint, 110 × 150 mm (tape measure, 2026-11-30) |
-| The spots | A flat mark for each measured spot ([braco_mission](../braco_mission/README.md#the-bench-and-the-spots)): `spot_pk1` and `spot_pk2` (orange, pick), `spot_pl1` and `spot_pl2` (blue, place). Only a look: nothing collides with them and MoveIt does not know them. A test checks that each is on a table, at its height and 15 to 30 cm from the arm |
+| Measured | The tables' size and the arm's place come from the real bench ([braco_mission](../braco_mission/README.md#the-bench-and-the-spots)), written in `braco_workcell`. The grey pedestal is the plate's footprint, 110 × 150 mm (tape measure, 2026-11-30) |
+| The spots | A flat mark for each measured spot ([braco_mission](../braco_mission/README.md#the-bench-and-the-spots)), at its x and y in `base_link`: `spot_pk1` and `spot_pk2` (orange, pick), `spot_pl1` and `spot_pl2` (blue, place). Only a look: nothing collides with them and MoveIt does not know them. A test checks that each is on a table, at its height and 15 to 30 cm from the arm |
 
-Move the arm without editing a file (`braco.launch.py sim:=true` passes the same arguments on):
+The arm moved on the bench: measure, then change `arm_from_rear_edge` and `arm_from_gap` in `braco_workcell`'s
+`workcell.urdf.xacro`, and move the spots in `lab_bench.sdf` if they moved with it. Another world (the tables still
+come with the model):
 
 ```bash
-ros2 launch braco_simulation gazebo.launch.py robot_x:=0.2 robot_y:=0.3 robot_yaw:=0.5   # metres, radians
-ros2 launch braco_simulation gazebo.launch.py world:=empty.sdf robot_z:=0                # the empty world
+ros2 launch braco_simulation gazebo.launch.py world:=empty.sdf
 ```
 
 ## When something goes wrong
