@@ -326,7 +326,7 @@ Tape measure, on the lab bench with the real arm (myCobot 280 Jetson Nano). The 
 | Arm on table A, axis of joint 1 | 0.090 m from the rear edge, 0.0875 m from the middle of the gap |
 | Arm direction | Front along the tables, away from the rear edge (yaw 0) |
 
-The error is about 2 mm. The axis is the middle of the casing (10 x 11.5 cm). The casing is off the middle of the grey
+The error is about 2 mm. The axis is the middle of the casing (11 x 15 cm). The casing is off the middle of the grey
 plate under it (11 x 15 cm) by about 5 mm in x and 7.5 mm in y: the model ignores this.
 
 ### Set up the bench
