@@ -468,7 +468,7 @@ export function render(root) {
     return out;
   }
 
-  // Soft warnings: the lab bench of the Gazebo world, not checked by the page
+  // Soft warnings: the measured lab bench (TABLE_NEAR_X, TABLE_GAP), not checked by the page
   function warning(kind) {
     const [x, y] = job[kind];
     if (x < TABLE_NEAR_X) return "off the table";
