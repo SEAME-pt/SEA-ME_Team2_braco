@@ -139,7 +139,7 @@
        link of the arm is still checked against both tables: that is what keeps plans above the
        bench. -->
   <disable_collisions link1="g_base" link2="lab_table_left" reason="Adjacent"/>
-  <disable_collisions link1="g_base" link2="lab_table_right" reason="Never"/>
+  <disable_collisions link1="g_base" link2="lab_table_right" reason="Adjacent"/>
   <disable_collisions link1="base_link" link2="lab_table_left" reason="Never"/>
   <disable_collisions link1="base_link" link2="lab_table_right" reason="Never"/>
   <disable_collisions link1="lab_table_left" link2="lab_table_right" reason="Never"/>
