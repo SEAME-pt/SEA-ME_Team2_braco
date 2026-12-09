@@ -1,18 +1,20 @@
-# SEA:ME 2.0 - arm class images, one Dockerfile with four stages:
+# SEA:ME 2.0 - arm class images, one Dockerfile with five stages:
 #
 #   base           Ubuntu 26.04 + ROS 2 Lyrical Luth (ros-base) + ros2_control + build/test tooling + pymycobot
 #   jetson         base + serial tooling - the aarch64 robot-side image for the Jetson Nano (braco-image/jetson)
+#   rasp           base + MoveIt 2 without a GUI - the aarch64 image for the Raspberry Pi 5 (braco-image/rasp)
 #   pc             base + RViz2, MoveIt 2, Gazebo (ros_gz), QA tooling - the x86_64 workstation image (braco-image/pc)
 #   ci             base + clang-tidy, gcovr, pytest-cov, MoveIt 2 - the CI jobs' image (make ci-image, braco-image/ci)
 #
-# Both final images are built FROM the same `base` stage, so the ROS distro, ros2_control and pymycobot
-# versions cannot drift apart between the two machines. Stages (instead of three files linked by a
+# Every final image is built FROM the same `base` stage, so the ROS distro, ros2_control and pymycobot
+# versions cannot drift apart between the machines. Stages (instead of three files linked by a
 # build context) are deliberate: with a `service:` build context Compose rebuilds on every
 # `docker compose up`, and prebuilt images cannot be pulled on the Jetson. With stages, `up` only builds
 # when an image is missing and BuildKit shares the base layers by itself.
 #
 #   docker build --target pc     -t braco-image/pc:lyrical     docker
 #   docker build --target jetson -t braco-image/jetson:lyrical docker
+#   docker build --target rasp   -t braco-image/rasp:lyrical   docker
 #
 # The `base` steps follow "Installing on Ubuntu - how-to" from the ROS 2 Lyrical documentation:
 # locale, Universe, ros2-apt-source, `apt upgrade`, then the ROS packages.
@@ -76,8 +78,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-fastapi python3-uvicorn python3-websockets \
         python3-opencv \
  && rm -rf /var/lib/apt/lists/*
-# (fastapi/uvicorn: the braco web page, served by the `real` container on the Jetson and by
-#  the `sim` container on the PC, so both images need them; opencv: the camera node, braco_camera)
+# (fastapi/uvicorn: the braco web page, which every machine can serve; opencv: the camera node,
+#  braco_camera)
 
 # Same version on PC and Jetson because both inherit this layer. (pymycobot also pulls pyserial and
 # numpy - already provided by apt above - and bleak.) It must live in the system Python so that
@@ -178,6 +180,39 @@ RUN apt-get update \
         libserial-dev \
         ros-${ROS_DISTRO}-demo-nodes-cpp \
         ros-${ROS_DISTRO}-demo-nodes-py \
+ && rm -rf /var/lib/apt/lists/*
+
+USER dev
+CMD ["bash"]
+
+# ============================================================================================
+# rasp - the Raspberry Pi 5 next to the arm: move_group, braco_mission and the web page.
+#   MoveIt 2 without a GUI: RViz and Gazebo stay on the PC. No serial tooling: arm_driver, the
+#   camera and the joystick run on the Jetson. The web page's FastAPI/uvicorn come from base.
+# ============================================================================================
+FROM base AS rasp
+
+ARG DEBIAN_FRONTEND=noninteractive
+USER root
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ENV SEAME_ROLE=rasp-mission
+
+# MoveIt piece by piece instead of the `moveit` metapackage, which also brings the RViz plugins
+# (Qt, OGRE). These are what braco_moveit_config and braco_mission run: move_group, the OMPL
+# planner, the KDL kinematics, the controller manager that sends plans to arm_controller,
+# MoveItConfigsBuilder and MoveGroupInterface.
+# python3-matplotlib: braco_mission's draw_line.py. demo_nodes_*: the talker and listener of
+# make net-test.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ros-${ROS_DISTRO}-moveit-ros-move-group \
+        ros-${ROS_DISTRO}-moveit-ros-planning-interface \
+        ros-${ROS_DISTRO}-moveit-planners-ompl \
+        ros-${ROS_DISTRO}-moveit-kinematics \
+        ros-${ROS_DISTRO}-moveit-simple-controller-manager \
+        ros-${ROS_DISTRO}-moveit-configs-utils \
+        ros-${ROS_DISTRO}-demo-nodes-cpp \
+        ros-${ROS_DISTRO}-demo-nodes-py \
+        python3-matplotlib \
  && rm -rf /var/lib/apt/lists/*
 
 USER dev
