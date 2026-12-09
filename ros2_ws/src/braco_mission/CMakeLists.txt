@@ -23,11 +23,14 @@ find_package(lifecycle_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(yaml-cpp REQUIRED)
 
-# The steps of a goal, no ROS (mission.cpp, cartesian.cpp, pick_and_place.cpp): the node and
-# the tests link it
-add_library(braco_mission_core STATIC src/mission.cpp src/cartesian.cpp src/pick_and_place.cpp)
+# The steps of a goal and the workspace file, no ROS (mission.cpp, cartesian.cpp,
+# pick_and_place.cpp, workspace.cpp): the node and the tests link it
+add_library(braco_mission_core STATIC
+  src/mission.cpp src/cartesian.cpp src/pick_and_place.cpp src/workspace.cpp)
 target_include_directories(braco_mission_core PUBLIC include)
+target_link_libraries(braco_mission_core PUBLIC yaml-cpp::yaml-cpp)
 
 # The node in a library, so the tests can run it in-process; the program only holds main()
 add_library(braco_mission_node STATIC
