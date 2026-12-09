@@ -26,6 +26,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdlib>
+#include <fstream>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -110,6 +111,12 @@ public:
     return executes && !stopped_;
   }
 
+  void set_velocity_cap(double cap) override
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    caps_.push_back(cap);
+  }
+
   void stop() override
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -147,6 +154,11 @@ public:
     std::lock_guard<std::mutex> lock(mutex_);
     return eef_step_;
   }
+  std::vector<double> caps()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return caps_;
+  }
   int executions()
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -158,6 +170,7 @@ private:
   std::condition_variable cv_;
   std::vector<Pose> planned_;
   std::vector<bool> position_only_;
+  std::vector<double> caps_;
   double eef_step_ = 0.0;
   int executions_ = 0;
   bool stopped_ = false;
@@ -207,6 +220,33 @@ PickAndPlace::Goal pick_goal(const std::string & frame, double approach_height =
   goal.place.header.frame_id = frame;
   goal.place.pose = to_msg({{0.18, 0.08, 0.03}, TCP.orientation});
   goal.approach_height_m = approach_height;
+  return goal;
+}
+
+// A workspace in the test's `table` frame: two spots like pick_goal's poses, one high spot, and
+// an object with its own gripper openings and speed cap
+std::string workspace_file()
+{
+  const std::string path = testing::TempDir() + "move_to_pose_workspace.yaml";
+  std::ofstream(path) <<
+    "frame: table\n"
+    "spots:\n"
+    "  a: {x: 0.18, y: -0.08, z: 0.03}\n"
+    "  b: {x: 0.18, y: 0.08, z: 0.03}\n"
+    "  high: {x: 0.20, y: 0.0, z: 0.20}\n"
+    "objects:\n"
+    "  box: {size_m: [0.02, 0.02, 0.04], grasp_height_m: 0.01, gripper_open: 0.8,\n"
+    "        gripper_closed: 0.1, max_velocity_scaling: 0.05}\n";
+  return path;
+}
+
+PickAndPlace::Goal named_goal(
+  const std::string & pick, const std::string & place, const std::string & object)
+{
+  PickAndPlace::Goal goal;
+  goal.pick_spot = pick;
+  goal.place_spot = place;
+  goal.object = object;
   return goal;
 }
 
@@ -472,7 +512,9 @@ TEST_F(MoveToPoseNodeTest, ElbowLimitIsAParameter)
 
 TEST_F(MoveToPoseNodeTest, ProgramExitsOnABadParameter)
 {
-  for (const char * bad : {"settle_s:=oops", "gripper:=magnet"}) {
+  for (const char * bad : {"settle_s:=oops", "gripper:=magnet",
+      "workspace_file:=/nonexistent/workspace.yaml"})
+  {
     const std::string command = std::string(MOVE_TO_POSE_EXE) +
       " --ros-args -p " + bad + " > /dev/null 2>&1";
     const int status = std::system(command.c_str());
@@ -770,6 +812,85 @@ TEST_F(MoveToPoseNodeTest, PickAndPlaceTransformsBothPoses)
   const auto planned = fake_->planned();
   ASSERT_FALSE(planned.empty());
   EXPECT_NEAR(planned[0].position.x, TABLE_X + 0.18, 1e-9);
+}
+
+// ---- /pick_and_place by name -------------------------------------------------------------
+
+TEST_F(MoveToPoseNodeTest, PickAndPlaceBySpotAndObjectNames)
+{
+  start({WIDE[0], WIDE[1], rclcpp::Parameter("workspace_file", workspace_file())});
+  const auto r = pick(named_goal("a", "b", "box"));
+  EXPECT_EQ(r.code, ResultCode::SUCCEEDED) << r.result->message;
+  const auto planned = fake_->planned();
+  ASSERT_FALSE(planned.empty());
+  // The pre-grasp: spot a in `table`, raised by the grasp height and the default approach
+  EXPECT_NEAR(planned[0].position.x, TABLE_X + 0.18, 1e-9);
+  EXPECT_NEAR(planned[0].position.y, -0.08, 1e-9);
+  EXPECT_NEAR(planned[0].position.z, 0.03 + 0.01 + 0.05, 1e-9);
+  // The object's openings on the Gazebo joint: open 0.8, close 0.1, release 0.8
+  const auto g = gripper_positions();
+  ASSERT_EQ(g.size(), 3u);
+  EXPECT_NEAR(g[0], 0.8 * 0.15 + 0.2 * -0.74, 1e-9);
+  EXPECT_NEAR(g[1], 0.1 * 0.15 + 0.9 * -0.74, 1e-9);
+  EXPECT_NEAR(g[2], g[0], 1e-9);
+  // Its speed cap for this goal only
+  EXPECT_EQ(fake_->caps(), (std::vector<double>{0.05, 1.0}));
+}
+
+TEST_F(MoveToPoseNodeTest, PickAndPlaceMixesASpotAndAPose)
+{
+  start({WIDE[0], WIDE[1], rclcpp::Parameter("workspace_file", workspace_file())});
+  PickAndPlace::Goal goal = pick_goal("");
+  goal.pick = geometry_msgs::msg::PoseStamped();
+  goal.pick_spot = "a";
+  const auto r = pick(goal);
+  EXPECT_EQ(r.code, ResultCode::SUCCEEDED) << r.result->message;
+  // No object: the default openings and no cap
+  EXPECT_EQ(gripper_positions(), (std::vector<double>{0.15, -0.74, 0.15}));
+  EXPECT_EQ(fake_->caps(), (std::vector<double>{1.0, 1.0}));
+}
+
+TEST_F(MoveToPoseNodeTest, PickAndPlaceRefusesBadNamesBeforeMoving)
+{
+  start({WIDE[0], WIDE[1], rclcpp::Parameter("workspace_file", workspace_file())});
+  struct Case
+  {
+    PickAndPlace::Goal goal;
+    const char * why;
+  };
+  PickAndPlace::Goal both = named_goal("a", "b", "");
+  both.place.header.frame_id = "world";
+  PickAndPlace::Goal too_high = named_goal("high", "b", "");
+  too_high.approach_height_m = 0.1;
+  const std::vector<Case> cases = {
+    {named_goal("a9", "b", ""), "goal refused: pick: unknown spot 'a9' (known: a, b, high)"},
+    {named_goal("a", "b9", ""), "goal refused: place: unknown spot 'b9'"},
+    {named_goal("a", "b", "ball"), "goal refused: unknown object 'ball' (known: box)"},
+    {both, "goal refused: place: both a spot and a pose given, set one"},
+    {too_high, "goal refused: pick: spot 'high': too high"},
+  };
+  for (const Case & c : cases) {
+    const auto r = pick(c.goal);
+    EXPECT_EQ(r.code, ResultCode::ABORTED) << c.why;
+    EXPECT_EQ(r.result->failed_stage, stage::GOAL) << c.why;
+    EXPECT_TRUE(contains(r.result->message, c.why)) << r.result->message;
+  }
+  // Nothing moved, the gripper neither
+  EXPECT_TRUE(fake_->planned().empty());
+  EXPECT_TRUE(gripper_positions().empty());
+}
+
+TEST_F(MoveToPoseNodeTest, PickAndPlaceByNameWithoutWorkspaceIsRefused)
+{
+  start(WIDE);
+  PickAndPlace::Goal poses_and_object = pick_goal("");
+  poses_and_object.object = "box";
+  for (const auto & goal : {named_goal("a", "b", ""), poses_and_object}) {
+    const auto r = pick(goal);
+    EXPECT_EQ(r.result->failed_stage, stage::GOAL);
+    EXPECT_TRUE(contains(r.result->message, "no workspace_file loaded")) << r.result->message;
+  }
+  EXPECT_TRUE(fake_->planned().empty());
 }
 
 TEST_F(MoveToPoseNodeTest, PickAndPlaceInAnUnknownFrameMovesNothing)
