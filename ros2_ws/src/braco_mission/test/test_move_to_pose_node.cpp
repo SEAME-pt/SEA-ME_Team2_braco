@@ -736,13 +736,17 @@ TEST_F(MoveToPoseNodeTest, PickAndPlaceRunsEveryStage)
   // Every stage, in order. A feedback sent before the client has the goal handle is lost
   // (rclcpp): the first stage may be missing, the gripper calls below show it ran.
   const std::vector<std::string> all = {
-    stage::OPEN, stage::PRE_GRASP, stage::APPROACH_PICK, stage::CLOSE, stage::RETREAT_PICK,
-    stage::PRE_PLACE, stage::APPROACH_PLACE, stage::RELEASE, stage::RETREAT_PLACE};
+    stage::OPEN, stage::PRE_GRASP, stage::APPROACH_PICK, stage::CLOSE, stage::GRASP_CHECK,
+    stage::RETREAT_PICK, stage::PRE_PLACE, stage::APPROACH_PLACE, stage::RELEASE,
+    stage::RETREAT_PLACE};
   const auto got = stages();
   ASSERT_GE(got.size(), all.size() - 1);
   EXPECT_TRUE(std::equal(got.begin(), got.end(), all.end() - got.size()));
   // open, close, open with the default positions of the Gazebo gripper
   EXPECT_EQ(gripper_positions(), (std::vector<double>{0.15, -0.74, 0.15}));
+  // The fake controller says nothing of the joint: the grasp could not be checked
+  EXPECT_FALSE(r.result->grasp_checked);
+  EXPECT_TRUE(contains(r.result->message, "grasp not checked")) << r.result->message;
   EXPECT_EQ(fake_->executions(), 6);
   // The errors are measured from TF: the fake tcp did not move
   const double pick_error = std::hypot(0.18 - TCP.position.x, -0.08, 0.03 - TCP.position.z);

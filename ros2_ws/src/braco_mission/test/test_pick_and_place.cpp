@@ -32,6 +32,7 @@ using braco_mission::above;
 using braco_mission::CartesianBackend;
 using braco_mission::CartesianPlan;
 using braco_mission::check_request;
+using braco_mission::Grasp;
 using braco_mission::GripperBackend;
 using braco_mission::MAX_APPROACH_HEIGHT_M;
 using braco_mission::pick_and_place;
@@ -54,8 +55,9 @@ const Pose PLACE{{0.18, 0.08, 0.03}, DOWN};
 constexpr double HEIGHT = 0.05;
 
 const std::vector<std::string> STAGES = {
-  stage::OPEN, stage::PRE_GRASP, stage::APPROACH_PICK, stage::CLOSE, stage::RETREAT_PICK,
-  stage::PRE_PLACE, stage::APPROACH_PLACE, stage::RELEASE, stage::RETREAT_PLACE};
+  stage::OPEN, stage::PRE_GRASP, stage::APPROACH_PICK, stage::CLOSE, stage::GRASP_CHECK,
+  stage::RETREAT_PICK, stage::PRE_PLACE, stage::APPROACH_PLACE, stage::RELEASE,
+  stage::RETREAT_PLACE};
 
 PickPlaceRequest request(const Pose & pick = PICK, const Pose & place = PLACE)
 {
@@ -165,18 +167,24 @@ public:
   explicit FakeGripper(Log & log)
   : log_(log) {}
 
-  bool open(std::string & message) override
+  bool open(double fraction, std::string & message) override
   {
+    fractions.push_back(fraction);
     const bool ok = log_.call("open");
     if (!ok) {message = "open gripper: aborted";}
     return ok;
   }
-  bool close(std::string & message) override
+  bool close(double fraction, Grasp & grasp, std::string & message) override
   {
+    fractions.push_back(fraction);
     const bool ok = log_.call("close");
     if (!ok) {message = "set gripper refused: STOP latched";}
+    if (ok) {grasp = finds;}
     return ok;
   }
+
+  Grasp finds = Grasp::Held;          // what a close tells
+  std::vector<double> fractions;      // every open and close, in order
 
 private:
   Log & log_;
@@ -252,6 +260,22 @@ TEST(PickAndPlaceRequest, RefusesAnApproachHeightOutOfRange)
   }
 }
 
+TEST(PickAndPlaceRequest, RefusesGripperOpeningsOutOfOrder)
+{
+  struct Openings
+  {
+    double open, closed;
+  };
+  for (const Openings g : {Openings{0.5, 0.5}, Openings{0.2, 0.6}, Openings{1.2, 0.0},
+      Openings{1.0, -0.1}})
+  {
+    PickPlaceRequest r = request();
+    r.gripper_open = g.open;
+    r.gripper_closed = g.closed;
+    EXPECT_TRUE(contains(check_request(r), "gripper openings")) << g.open << " " << g.closed;
+  }
+}
+
 // ---- the sequence ---------------------------------------------------------------------
 
 TEST_F(PickAndPlaceTest, RunsEveryStageInOrder)
@@ -265,6 +289,42 @@ TEST_F(PickAndPlaceTest, RunsEveryStageInOrder)
     "open", "plan", "execute", "plan_cartesian", "execute", "close", "plan_cartesian", "execute",
     "plan", "execute", "plan_cartesian", "execute", "open", "plan_cartesian", "execute"};
   EXPECT_EQ(commands(log_), expected);
+  EXPECT_TRUE(o.grasp_checked);
+}
+
+// ---- the grasp check ------------------------------------------------------------------
+
+TEST_F(PickAndPlaceTest, GripperOpeningsComeFromTheRequest)
+{
+  PickPlaceRequest r = request();
+  r.gripper_open = 0.6;
+  r.gripper_closed = 0.2;
+  EXPECT_TRUE(run(r).success);
+  // open, close, release
+  EXPECT_EQ(gripper_.fractions, (std::vector<double>{0.6, 0.2, 0.6}));
+}
+
+TEST_F(PickAndPlaceTest, EmptyCloseStopsAtTheGraspCheck)
+{
+  gripper_.finds = Grasp::Empty;
+  const PickPlaceOutcome o = run(request(), real_arm());
+  EXPECT_FALSE(o.success);
+  EXPECT_EQ(o.failed_stage, stage::GRASP_CHECK);
+  EXPECT_EQ(o.message, "grasp_check: the gripper closed on nothing: the object is not held");
+  EXPECT_FALSE(o.grasp_checked);
+  // Nothing moves after the close: the arm stays at the pick, the control is released
+  EXPECT_EQ(commands(log_).back(), "release_control");
+  EXPECT_EQ(log_.count("close"), 1);
+  EXPECT_EQ(log_.count("plan_cartesian"), 1);
+}
+
+TEST_F(PickAndPlaceTest, GripperThatCannotTellGoesOn)
+{
+  gripper_.finds = Grasp::Unknown;
+  const PickPlaceOutcome o = run();
+  EXPECT_TRUE(o.success) << o.message;
+  EXPECT_FALSE(o.grasp_checked);
+  EXPECT_TRUE(contains(o.message, "grasp not checked")) << o.message;
 }
 
 TEST_F(PickAndPlaceTest, GoesStraightUpAndDownAboveEachPose)
