@@ -69,6 +69,7 @@ constexpr const char * OPEN = "open";
 constexpr const char * PRE_GRASP = "pre_grasp";
 constexpr const char * APPROACH_PICK = "approach_pick";
 constexpr const char * CLOSE = "close";
+constexpr const char * GRASP_CHECK = "grasp_check";
 constexpr const char * RETREAT_PICK = "retreat_pick";
 constexpr const char * PRE_PLACE = "pre_place";
 constexpr const char * APPROACH_PLACE = "approach_place";

@@ -718,6 +718,7 @@ TEST_F(MoveToPoseNodeTest, PickAndPlaceStagesAreTheActionConstants)
   EXPECT_EQ(stage::PRE_GRASP, PickAndPlace::Feedback::STAGE_PRE_GRASP);
   EXPECT_EQ(stage::APPROACH_PICK, PickAndPlace::Feedback::STAGE_APPROACH_PICK);
   EXPECT_EQ(stage::CLOSE, PickAndPlace::Feedback::STAGE_CLOSE);
+  EXPECT_EQ(stage::GRASP_CHECK, PickAndPlace::Feedback::STAGE_GRASP_CHECK);
   EXPECT_EQ(stage::RETREAT_PICK, PickAndPlace::Feedback::STAGE_RETREAT_PICK);
   EXPECT_EQ(stage::PRE_PLACE, PickAndPlace::Feedback::STAGE_PRE_PLACE);
   EXPECT_EQ(stage::APPROACH_PLACE, PickAndPlace::Feedback::STAGE_APPROACH_PLACE);
