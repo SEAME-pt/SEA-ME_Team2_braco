@@ -297,7 +297,7 @@ TEST(PackageWorkspace, LoadsWithTheMeasuredSpots)
   for (const char * name : {"pk1", "pk2", "pl1", "pl2"}) {
     EXPECT_EQ(w.spots.count(name), 1u) << name;
   }
-  EXPECT_EQ(w.objects.count("block"), 1u);
+  EXPECT_EQ(w.objects.count("cube"), 1u);
 }
 
 TEST(PackageWorkspace, EveryObjectReachesEverySpot)
