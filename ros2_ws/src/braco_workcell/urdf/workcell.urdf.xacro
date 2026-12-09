@@ -4,11 +4,16 @@
   MoveIt, RViz and the real arm all read, so a bench measurement lives in one place.
 
     world -> g_base -> base_link -> ... (the arm, braco_description's braco.urdf.xacro, unchanged)
-    world -> lab_table_left, lab_table_right (fixed)
+             g_base -> lab_table_left, lab_table_right (fixed)
 
   `world` stays what braco.urdf.xacro makes it: the table surface under the arm's G-base. Goals,
   the web page and RViz use `world` with that meaning, so the tables are placed around the arm,
   not the arm on a floor frame.
+
+  The tables hang from g_base, not from world: Gazebo's Bullet Featherstone physics (the engine
+  the gripper's mimic joints need) builds a model as one tree with one link fixed to the world,
+  and dropped the pose of the other ones (both tables appeared at the origin, 2026-12-09).
+  world -> g_base is the identity, so the tables stand at the same place.
 
   Arguments: those of braco.urdf.xacro (gripper_actuated, gazebo, real_arm), passed on as they are.
 -->
@@ -89,9 +94,10 @@
       </inertial>
     </link>
     <!-- From the arm to the table's centre: half a table along x from the rear edge, half a
-         table and half the gap across it; the top surface is world z = 0. -->
-    <joint name="world_to_${name}" type="fixed">
-      <parent link="world"/>
+         table and half the gap across it; the top surface is world z = 0 (g_base is at the
+         world's origin, see the top of this file). -->
+    <joint name="g_base_to_${name}" type="fixed">
+      <parent link="g_base"/>
       <child link="${name}"/>
       <origin xyz="${table_length / 2 - arm_from_rear_edge}
                    ${side * (table_width / 2 + table_gap / 2) - arm_from_gap}

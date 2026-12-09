@@ -19,7 +19,10 @@ Processes workcell.urdf.xacro (braco_description comes from the sourced workspac
 
   * it is still one tree with `world` as its root, the arm included and unchanged
   * the arguments of braco.urdf.xacro still reach the arm (gazebo, real_arm)
-  * both tables hang from `world`, their top surface at world z = 0 (the table under the arm)
+  * both tables hang from g_base, which is at the world's origin, their top surface at world
+    z = 0 (the table under the arm)
+  * only g_base is fixed to `world`: Gazebo's Bullet Featherstone physics drops the pose of a
+    second link fixed to the world
   * the arm's G-base stands inside the left table's top and not on the right one
   * the gap between the tables is the measured one, and the arm is the measured distance from it
 """
@@ -51,7 +54,7 @@ def joint_to(robot, child):
 
 
 def top_box(robot, table):
-    """Centre (in world) and size of a table's top collision box."""
+    """Centre (in world: g_base is at its origin) and size of a table's top collision box."""
     centre = floats(joint_to(robot, table).find('origin').get('xyz'))
     size = floats(robot.find("link[@name='%s']/collision/geometry/box" % table).get('size'))
     return centre, size
@@ -64,6 +67,17 @@ def test_one_tree_rooted_at_world():
     assert len(children) == len(set(children))
     assert links - set(children) == {'world'}
     assert robot.get('name') == 'braco'   # the SRDF's robot name
+
+
+def test_only_g_base_is_fixed_to_world():
+    # Bullet Featherstone (Gazebo) builds the model as one tree with one link fixed to the world:
+    # a table fixed to `world` too appeared at the origin. g_base at the origin: the tables'
+    # poses relative to it are their poses in `world`.
+    robot = load_workcell()
+    to_world = [j for j in robot.findall('joint') if j.find('parent').get('link') == 'world']
+    assert [j.find('child').get('link') for j in to_world] == ['g_base']
+    origin = to_world[0].find('origin')
+    assert floats(origin.get('xyz')) == [0, 0, 0] and floats(origin.get('rpy')) == [0, 0, 0]
 
 
 def test_the_arm_is_included():
@@ -85,11 +99,11 @@ def test_arguments_reach_the_arm(mapping, plugin):
 
 
 @pytest.mark.parametrize('table', TABLES)
-def test_table_hangs_from_world_with_its_top_at_zero(table):
+def test_table_hangs_from_g_base_with_its_top_at_zero(table):
     robot = load_workcell()
     joint = joint_to(robot, table)
     assert joint.get('type') == 'fixed'
-    assert joint.find('parent').get('link') == 'world'
+    assert joint.find('parent').get('link') == 'g_base'
     centre, size = top_box(robot, table)
     assert centre[2] + size[2] / 2 == pytest.approx(0.0)
 
