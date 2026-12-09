@@ -43,10 +43,12 @@ public:
     const std::vector<Pose> & waypoints, double eef_step, std::string & message) override;
   bool execute() override;
   void stop() override;
+  void set_velocity_cap(double cap) override;
 
 private:
   rclcpp::Logger logger_;
   MotionConfig config_;
+  double velocity_scaling_;   // config_.velocity_scaling, or lower under a cap
   moveit::planning_interface::MoveGroupInterface group_;
   moveit::planning_interface::MoveGroupInterface::Plan plan_;
 };
