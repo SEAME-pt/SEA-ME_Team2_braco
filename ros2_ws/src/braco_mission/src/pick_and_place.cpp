@@ -90,6 +90,11 @@ std::string check_request(const PickPlaceRequest & request)
       MAX_APPROACH_HEIGHT_M);
     return text;
   }
+  if (!(request.gripper_closed >= 0.0 && request.gripper_closed < request.gripper_open &&
+    request.gripper_open <= 1.0))
+  {
+    return "gripper openings must be 0 <= closed < open <= 1";
+  }
   return "";
 }
 
@@ -143,6 +148,16 @@ PickPlaceOutcome pick_and_place(
       message = m.message;
       return m.success;
     };
+  // What the close found, for the grasp check
+  Grasp grasp = Grasp::Unknown;
+  const auto check_grasp = [&](std::string & message) {
+      if (grasp == Grasp::Empty) {
+        message = "the gripper closed on nothing: the object is not held";
+        return false;
+      }
+      o.grasp_checked = grasp == Grasp::Held;
+      return true;
+    };
   const Pose over_pick = above(request.pick, request.approach_height_m);
   const Pose over_place = above(request.place, request.approach_height_m);
 
@@ -152,14 +167,15 @@ PickPlaceOutcome pick_and_place(
     std::function<bool(std::string &)> run;   // false: the message says why
   };
   const std::vector<Stage> sequence = {
-    {stage::OPEN, [&](std::string & m) {return gripper.open(m);}},
+    {stage::OPEN, [&](std::string & m) {return gripper.open(request.gripper_open, m);}},
     {stage::PRE_GRASP, [&](std::string & m) {return pose(over_pick, m);}},
     {stage::APPROACH_PICK, [&](std::string & m) {return line(request.pick, m, &o.pick_error);}},
-    {stage::CLOSE, [&](std::string & m) {return gripper.close(m);}},
+    {stage::CLOSE, [&](std::string & m) {return gripper.close(request.gripper_closed, grasp, m);}},
+    {stage::GRASP_CHECK, check_grasp},
     {stage::RETREAT_PICK, [&](std::string & m) {return line(over_pick, m, nullptr);}},
     {stage::PRE_PLACE, [&](std::string & m) {return pose(over_place, m);}},
     {stage::APPROACH_PLACE, [&](std::string & m) {return line(request.place, m, &o.place_error);}},
-    {stage::RELEASE, [&](std::string & m) {return gripper.open(m);}},
+    {stage::RELEASE, [&](std::string & m) {return gripper.open(request.gripper_open, m);}},
     {stage::RETREAT_PLACE, [&](std::string & m) {return line(over_place, m, nullptr);}},
   };
   const auto reason = [&interrupted]() {return interrupted ? interrupted() : std::string();};
@@ -181,7 +197,7 @@ PickPlaceOutcome pick_and_place(
 
   o.success = true;
   o.message = "placed: pick error " + millimetres(o.pick_error) + ", place error " +
-    millimetres(o.place_error);
+    millimetres(o.place_error) + (o.grasp_checked ? "" : ", grasp not checked");
   return o;
 }
 

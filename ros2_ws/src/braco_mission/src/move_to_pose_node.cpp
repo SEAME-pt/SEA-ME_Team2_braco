@@ -84,6 +84,8 @@ MoveToPoseNode::MoveToPoseNode(
     declare_parameter<double>("gripper_open_position", gripper_config_.open_position);
   gripper_config_.closed_position =
     declare_parameter<double>("gripper_closed_position", gripper_config_.closed_position);
+  gripper_config_.held_margin_rad =
+    declare_parameter<double>("gripper_held_margin_rad", gripper_config_.held_margin_rad);
   gripper_config_.timeout_s =
     declare_parameter<double>("gripper_timeout_s", gripper_config_.timeout_s);
   gripper_config_.settle_s =
@@ -383,6 +385,7 @@ void MoveToPoseNode::run_pick_and_place(const std::shared_ptr<PickGoalHandle> & 
     const PickPlaceOutcome o = pick_and_place(*this, *gripper_, r, settings_, interrupted);
     result->success = o.success;
     result->failed_stage = o.failed_stage;
+    result->grasp_checked = o.grasp_checked;
     result->pick_position_error_m = o.pick_error.position_m;
     result->pick_orientation_error_rad = o.pick_error.orientation_rad;
     result->place_position_error_m = o.place_error.position_m;

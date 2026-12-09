@@ -12,12 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// GripperBackend: the gripper calls of pick_and_place (issue #148), so the sequence is unit
-// tested with a fake (no ROS), like ArmBackend for the arm. Two implementations, chosen by a
-// launch argument:
-//   Gazebo:   gripper_action_controller, control_msgs/action/ParallelGripperCommand
-//   real arm: /arm/set_gripper (std_srvs/SetBool) on arm_driver; refused while a STOP is latched
-//             or when the mission does not own the control (ADR-0004, ADR-0005)
+// GripperBackend: the gripper calls of pick_and_place, so the sequence is unit tested with a
+// fake (no ROS), like ArmBackend for the arm. Two implementations, chosen by a launch argument:
+//   Gazebo:   gripper_action_controller, control_msgs/action/ParallelGripperCommand; it says
+//             where the fingers stopped, so it tells a held object from an empty close
+//   real arm: /arm/set_gripper (std_srvs/SetBool) on arm_driver, open or closed only, and it
+//             reads nothing back: the grasp is Unknown. Refused while a STOP is latched or when
+//             the mission does not own the control (ADR-0004, ADR-0005)
+//
+// Openings are fractions, 0 closed .. 1 fully open (the objects of the workspace file): each
+// gripper maps them to its own units.
 
 #ifndef BRACO_MISSION__GRIPPER_HPP_
 #define BRACO_MISSION__GRIPPER_HPP_
@@ -27,16 +31,25 @@
 namespace braco_mission
 {
 
+// What the gripper tells after a close.
+enum class Grasp
+{
+  Held,      // it stopped short of the commanded opening: something is between the fingers
+  Empty,     // it got to the commanded opening: nothing is between the fingers
+  Unknown,   // it cannot tell (the real arm)
+};
+
 class GripperBackend
 {
 public:
   virtual ~GripperBackend() = default;
 
-  // Open the gripper and wait until it is open. False: `message` says why.
-  virtual bool open(std::string & message) = 0;
-  // Close the gripper and wait until it stops: on an object it stalls before closing fully,
-  // which is a success. False: `message` says why.
-  virtual bool close(std::string & message) = 0;
+  // Open to `fraction` and wait until it is there. False: `message` says why.
+  virtual bool open(double fraction, std::string & message) = 0;
+  // Close toward `fraction` and wait until it stops: on an object it stalls before getting
+  // there, which is a success. `grasp` says whether it holds something. False: `message` says
+  // why, and `grasp` is not set.
+  virtual bool close(double fraction, Grasp & grasp, std::string & message) = 0;
 };
 
 }  // namespace braco_mission
