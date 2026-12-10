@@ -25,6 +25,7 @@ crash independently while the port keeps a single owner. It never powers the arm
 | srv | `/arm/take_control` | `braco_interfaces/TakeControl` |
 | srv | `/arm/power_on`, `/arm/release_servos`, `/arm/release_stop` | `std_srvs/Trigger` |
 | srv | `/arm/set_gripper`, `/arm/set_read_only` | `std_srvs/SetBool` |
+| srv | `/arm/get_gripper` | `braco_interfaces/GetGripper`: how open the gripper is |
 
 **Control owner** ([ADR-0002](../../../docs/decisions/ADR-0002-unique-control.md)): one client moves the arm at a time.
 `/arm/take_control` gives the control to a `source` (`web`, `joystick`, `script`, `mission`) when it is free,
@@ -51,9 +52,21 @@ ros2 service call /arm/take_control braco_interfaces/srv/TakeControl "{source: s
 ros2 service call /arm/take_control braco_interfaces/srv/TakeControl "{source: script, release: true}"
 ```
 
-**Serial loop:** one thread owns the port. Each serial command is followed by a `command_gap_ms` (25 ms) pause.
-Under commands the angles are read right after each one (send → 25 ms → read); while idle at `state_rate_hz` (20 Hz).
-An angle read with no reply within 30 ms is skipped and the loop goes on.
+**Gripper:** `/arm/set_gripper` answers once the command is sent, with the gripper still moving (about 1.2 s).
+`/arm/get_gripper` reads once how open it is, 0 (closed) to 100 (open): wait for the motion to end, then a value in
+between means something is between the fingers
+([measured values](../../../docs/hardware/protocol_commands.md#gripper-value)). `success: false` means no valid reply
+within 30 ms, and `value` then means nothing. It is read only on request and is not in `/joint_states`. Reading moves
+nothing, so it needs no control and also works in rest mode, with a STOP latched and while the node is inactive.
+
+```bash
+ros2 service call /arm/get_gripper braco_interfaces/srv/GetGripper
+```
+
+**Serial loop:** one thread does the periodic work on the port; the services use it in between. Each motion, stop,
+LED and gripper command is followed by a `command_gap_ms` (25 ms) pause. Under commands the angles are read right
+after each one (send → 25 ms → read); while idle at `state_rate_hz` (20 Hz). An angle read with no reply within 30 ms
+is skipped and the loop goes on.
 
 Safety: angles are clamped to `JOINT_LIMITS` of `mycobot.hpp` and poses that put the wrist or tool below the table margin are refused; a **watchdog** stops the arm when motion commands
 stop for `command_timeout_ms` (300 ms); in **rest mode** motion, gripper and power on are refused while angles and
