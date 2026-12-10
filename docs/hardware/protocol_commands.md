@@ -80,6 +80,9 @@ Measured on 2026-12-10 on the real arm with the adaptive gripper, closing at spe
 
 - The value says where the fingers stopped, not how firm the grip is. A very thin object would read almost as empty
   (not measured).
+- **It tells about the grasp only right after a close.** With the servos released (`make park`) and powered again, the
+  fingers stay where they are: empty, after the cube had been taken out, the gripper read 65 (2026-12-10). After an open
+  and a close it read 1 again.
 - The request needs no data. The reply has no checksum: a value over 100 is refused.
 - **Time:** about 9.5 ms per read, 15 ms at most (900 reads at rest, no `arm_driver`, none failed).
 - **Motion:** an empty close or an open takes about 1.2 s; opening from the cube took up to 1.4 s.
