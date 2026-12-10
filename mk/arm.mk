@@ -31,7 +31,7 @@ bench: _jetson _system_up ## Bench test of control and auto-rest (scripts/bench.
 # Always exec -T: fault.sh reads the answers itself and gives docker exec /dev/null, which fails with a TTY asked for
 fault: _jetson _system_up ## Fault rehearsal: kill nodes, cut the network, bad data, STOP during each (scripts/fault.sh; asks before moving; ONLY="7": those sections)
 	FAULT_EXEC="env $(COMPOSE) exec -T $(SYSTEM) ros_entrypoint.sh" FAULT_WEB_PORT=$(WEB_PORT) FAULT_ONLY="$(ONLY)" \
-	  FAULT_WEB_RESTART="env $(COMPOSE) exec -T -e ARM_SOURCE=$(WEB_SOURCE) $(WEB_CONTAINER) ros_entrypoint.sh bash /opt/braco/web/restart.sh" \
+	  FAULT_WEB_RESTART="$(if $(WEB_CONTAINER),env $(COMPOSE) exec -T -e ARM_SOURCE=$(WEB_SOURCE) $(WEB_CONTAINER) ros_entrypoint.sh bash /opt/braco/web/restart.sh)" \
 	  scripts/fault.sh
 
 _system_up: _role

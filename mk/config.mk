@@ -131,11 +131,15 @@ DEV_MODE    := exec
 UP_SERVICES := $(DEV) $(if $(filter 1,$(SIM)),$(SYSTEM))
 endif
 UP_SYSTEM := $(filter $(SYSTEM),$(UP_SERVICES))
-# The web page (make web) runs in the container that is always up: `real` on the Jetson and `mission` on the Pi (the
-# real arm, through ROS 2), `dev` on the PC (the simulation, on the PC's domain). WEB_AGAIN: left by an `up` whose
-# restart stopped the page.
-WEB_CONTAINER := $(if $(filter jetson rasp,$(ROLE)),$(SYSTEM),$(DEV))
-WEB_SOURCE    := $(if $(filter jetson rasp,$(ROLE)),ros,gazebo)
+# The web page (make web) runs in the container that is always up: `mission` on the Pi (the real arm, through ROS 2),
+# `dev` on the PC (the simulation, on the PC's domain). Not on the Jetson: its RAM is for the arm's nodes, so both are
+# empty there and make web refuses. WEB_AGAIN: left by an `up` whose restart stopped the page.
+WEB_CONTAINER_pc   := $(DEV)
+WEB_CONTAINER_rasp := $(SYSTEM)
+WEB_CONTAINER      := $(WEB_CONTAINER_$(ROLE))
+WEB_SOURCE_pc      := gazebo
+WEB_SOURCE_rasp    := ros
+WEB_SOURCE         := $(WEB_SOURCE_$(ROLE))
 WEB_AGAIN      = $(WS_DIR)/build/.braco-web-again
 # A command in dev ($(1): extra options such as -e VAR=value). Through the image entrypoint, so ROS and the workspace
 # are sourced (a bare `exec` would not).

@@ -196,7 +196,7 @@ braco_camera braco_hardware braco_workcell ──► braco_description
 | System | `sim` (optional, `SIM=1`): Gazebo + controllers + `move_group` (`SIM_MOVEIT=true`, the default) | `real`: `arm_driver`, `temperature_monitor`, `joystick_teleop`, `camera`, `robot_state_publisher`, `ros2_control_node`; `make zero` / `park` / `resume` / `bench` / `fault` run in it | `mission`: `move_group` (no RViz) and `move_to_pose` on the real arm (`braco_mission`'s `mission.launch.py`); no devices |
 | ROS domain | per teammate, 20–29 (27 if unlisted; 28 the `braco_hardware` test, 29 the MoveIt launch test) | 22 | 22, only over the cable to the Jetson (`compose/rasp.yml`) |
 | Builds | everything | `--packages-up-to braco_bringup` | `--packages-up-to braco_mission` |
-| Page source | `ARM_SOURCE=gazebo` | `ARM_SOURCE=ros` | `ARM_SOURCE=ros` |
+| Page source | `ARM_SOURCE=gazebo` | none: `make web` refuses, the page runs on the Pi | `ARM_SOURCE=ros` |
 
 - Same image family (ROS 2 Lyrical, Ubuntu 26.04) and workspace on every machine. `dev` builds; the system container runs what was built.
 - **Planning stays off the Jetson:** MoveIt 2 and the mission run on the Pi (`mission`), or on a PC (`make moveit`), and reach the arm over DDS.

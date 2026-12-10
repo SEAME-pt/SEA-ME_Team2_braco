@@ -22,7 +22,7 @@ Ubuntu 26.04 + ROS 2 Lyrical for the myCobot 280 Jetson Nano, in Docker.
 | `dev` | PC | `braco-image/pc` | Your tools: shell, build, tests, RViz2, MoveIt 2, Gazebo, PlotJuggler 4. `make web` runs the page here | Yes |
 | `dev` | Jetson | `braco-image/jetson` | Build and tools | No: one throw-away container per command |
 | `sim` | PC | `braco-image/pc` | The simulated arm (Gazebo). Only with `make up SIM=1` | While the simulation runs |
-| `real` | Jetson | `braco-image/jetson` | The real arm (driver, temperatures, joystick, camera, `ros2_control_node` with `arm_controller`) and the page (`make web`) | Yes |
+| `real` | Jetson | `braco-image/jetson` | The real arm (driver, temperatures, joystick, camera, `ros2_control_node` with `arm_controller`). No page: it runs on the Pi | Yes |
 | `dev` | Raspberry Pi | `braco-image/rasp` | Build and tools | No: one throw-away container per command |
 | `mission` | Raspberry Pi | `braco-image/rasp` | MoveIt 2 (`move_group`, no RViz) and the mission node (`move_to_pose`) for the real arm, and the page (`make web`). No devices: it reaches the Jetson over the cable | Yes |
 
@@ -158,9 +158,9 @@ docker compose exec dev bash            # ROS ready
   `make zero`, `make temps`; for a script of your own, `make down` first.
 - **Emergency stop:** software, not wired. STOP from the page or the terminal stops the arm and keeps it stopped
   until `make resume` ([ADR-0005](../docs/decisions/ADR-0005-stop-latch.md), [safety.md §6](../docs/guides/safety.md#6-stopping-the-arm)).
-- **The web page** (`make web`) runs here, from the repo mounted read-only at `/opt/braco`.
+- **No web page here:** it runs on the Raspberry Pi (`mission`), so `make web` refuses on the Jetson.
   See [web/README.md](../web/README.md).
-- **Inspect:** `make run CMD='ros2 node list'`, `make logs S=arm_driver`, `make logs S=web`.
+- **Inspect:** `make run CMD='ros2 node list'`, `make logs S=arm_driver`.
 
 ## 6. The `sim` container (PC)
 

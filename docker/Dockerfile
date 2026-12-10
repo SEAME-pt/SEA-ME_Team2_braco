@@ -78,7 +78,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-fastapi python3-uvicorn python3-websockets \
         python3-opencv \
  && rm -rf /var/lib/apt/lists/*
-# (fastapi/uvicorn: the braco web page, which every machine can serve; opencv: the camera node,
+# (fastapi/uvicorn: the braco web page, served on the PC and the Raspberry Pi; opencv: the camera node,
 #  braco_camera)
 
 # Same version on PC and Jetson because both inherit this layer. (pymycobot also pulls pyserial and
