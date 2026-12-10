@@ -84,6 +84,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   # move_to_pose.launch.py's description and node parameters, without starting anything
   ament_add_pytest_test(test_launch test/test_launch.py)
+  # mission.launch.py's two includes and their arguments, without starting anything
+  ament_add_pytest_test(test_mission_launch test/test_mission_launch.py)
   # draw_line.py's path geometry and outputs, no ROS graph
   ament_add_pytest_test(test_draw_line test/test_draw_line.py)
   # run_goal_set.py's goal set checks and summary, no ROS graph

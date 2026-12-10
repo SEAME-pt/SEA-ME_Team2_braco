@@ -1,12 +1,13 @@
 # braco - SEA:ME 2.0 arm class (myCobot 280 Jetson Nano). Two containers on each machine:
 #
-#   dev    the tools: shell, colcon build/test, talker/listener. Same image as the system of that machine.
-#          On the PC also the web page (make web).
-#   real   the system on the Jetson (COMPOSE_PROFILES=jetson): the real arm and its ROS 2 nodes; make web adds the page
-#   sim    the system on the PC     (COMPOSE_PROFILES=pc):     the simulated arm, Gazebo (make up SIM=1)
+#   dev      the tools: shell, colcon build/test, talker/listener. Same image as the system of that machine.
+#            On the PC also the web page (make web).
+#   real     the system on the Jetson (COMPOSE_PROFILES=jetson): the real arm and its ROS 2 nodes; make web adds the page
+#   mission  the system on the Pi     (COMPOSE_PROFILES=rasp):   MoveIt 2 and the mission node for the real arm
+#   sim      the system on the PC     (COMPOSE_PROFILES=pc):     the simulated arm, Gazebo (make up SIM=1)
 #
-# COMPOSE_PROFILES in .env is the machine, exactly `pc` or `jetson`: it enables `real` or `sim` and picks the image
-# of `dev` (braco-image/pc or braco-image/jetson). Run it through the root Makefile (make up, make down, ...), which builds the
+# COMPOSE_PROFILES in .env is the machine, exactly `pc`, `jetson` or `rasp`: it enables `sim`, `real` or `mission`
+# and picks the image of `dev` (braco-image/pc, braco-image/jetson or braco-image/rasp). Run it through the root Makefile (make up, make down, ...), which builds the
 # image and the workspace first. Needs Docker Engine 24+ and Docker Compose v2.20+.
 
 name: braco
@@ -90,7 +91,7 @@ services:
     image: ${IMAGE_PREFIX:-braco-image}/${COMPOSE_PROFILES:-pc}:${IMAGE_TAG:-lyrical}
     build:
       context: .
-      target: ${COMPOSE_PROFILES:-pc}       # Dockerfile stages `pc` and `jetson`
+      target: ${COMPOSE_PROFILES:-pc}       # Dockerfile stages `pc`, `jetson` and `rasp`
       args: *build-args
     environment:
       <<: *system-env                       # ROS + the web page's settings: on the PC `make web` runs the page here
@@ -150,6 +151,26 @@ services:
       - *vol-logs
       - /dev/input:/dev/input
       - /dev:/run/hostdev
+
+  # ---------------------------------------------------------------------------------------
+  # mission - the system on the Raspberry Pi: the planning side of the real arm. Uses the image and the workspace
+  # that `dev` built. `ros2 launch braco_mission mission.launch.py` starts:
+  #   move_group     MoveIt 2 on the real arm's model (the domain check runs first), no RViz
+  #   move_to_pose   the mission node (real:=true): takes the arm's control as `mission` for each goal
+  # No devices: arm_driver, the camera and the joystick run on the Jetson and are reached over DDS on the arm's
+  # domain (ROS_DOMAIN_ID). The braco web page is not started with it: `make web` adds it.
+  # ---------------------------------------------------------------------------------------
+  mission:
+    <<: *ros-system
+    profiles: [rasp]
+    image: ${IMAGE_PREFIX:-braco-image}/rasp:${IMAGE_TAG:-lyrical}
+    environment:
+      <<: *system-env
+    command: ["ros2", "launch", "braco_mission", "mission.launch.py"]
+    volumes:
+      - *vol-ws
+      - *vol-repo
+      - *vol-logs
 
   # ---------------------------------------------------------------------------------------
   # sim - the system on the PC: the same launch with sim:=true (Gazebo, the braco_description model and the
