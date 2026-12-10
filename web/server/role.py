@@ -1,8 +1,9 @@
-"""Which machine is this: the PC (workstation) or the Jetson (in the arm's base)?
+"""Which machine is this: the PC (workstation), the Jetson (in the arm's base) or the Pi (next to it)?
 
 Same answer as the root Makefile gives, so the page and the containers agree:
 SEAME_ROLE (set inside the containers), then COMPOSE_PROFILES (environment or
-docker/.env). If none of them says, the CPU decides: the Nano is aarch64.
+docker/.env). If none of them says, the CPU decides: an aarch64 host is taken for
+the Jetson, the Pi always says it through SEAME_ROLE or COMPOSE_PROFILES.
 """
 
 import os
@@ -24,15 +25,14 @@ def _dotenv(name):
 
 
 def machine_role():
-    """Return "pc" or "jetson"."""
+    """Return "pc", "jetson" or "rasp" (the Raspberry Pi)."""
     for raw in (
         os.environ.get('SEAME_ROLE'),
         os.environ.get('COMPOSE_PROFILES'),
         _dotenv('COMPOSE_PROFILES'),
     ):
         value = (raw or '').strip().lower()
-        if value.startswith('jetson'):
-            return 'jetson'
-        if value.startswith('pc'):
-            return 'pc'
+        for role in ('jetson', 'rasp', 'pc'):
+            if value.startswith(role):
+                return role
     return 'jetson' if platform.machine().lower() in ('aarch64', 'arm64') else 'pc'

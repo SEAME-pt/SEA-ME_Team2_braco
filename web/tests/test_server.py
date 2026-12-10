@@ -442,6 +442,8 @@ def test_gazebo_without_rclpy_reports_error(monkeypatch):
         ('jetson-driver', 'pc', 'jetson'),
         (None, 'jetson', 'jetson'),
         (None, 'pc', 'pc'),
+        ('rasp-mission', 'pc', 'rasp'),
+        (None, 'rasp', 'rasp'),
     ],
 )
 def test_machine_role_from_environment(monkeypatch, seame_role, profiles, expected):
