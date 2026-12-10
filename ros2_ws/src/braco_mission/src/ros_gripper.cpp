@@ -17,6 +17,7 @@
 #include "braco_mission/ros_gripper.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <future>
 #include <memory>
 #include <stdexcept>
@@ -54,17 +55,36 @@ ActionGripper::ActionGripper(rclcpp::Node & node, const GripperConfig & config)
 {
 }
 
-bool ActionGripper::open(std::string & message)
+double ActionGripper::position(double fraction) const
 {
-  return command(config_.open_position, "open gripper", message);
+  // This form gives the two ends exactly (1: open_position, 0: closed_position)
+  return fraction * config_.open_position + (1.0 - fraction) * config_.closed_position;
 }
 
-bool ActionGripper::close(std::string & message)
+bool ActionGripper::open(double fraction, std::string & message)
 {
-  return command(config_.closed_position, "close gripper", message);
+  double stopped_at = 0.0;
+  return command(position(fraction), "open gripper", stopped_at, message);
 }
 
-bool ActionGripper::command(double position, const std::string & what, std::string & message)
+bool ActionGripper::close(double fraction, Grasp & grasp, std::string & message)
+{
+  const double target = position(fraction);
+  double stopped_at = 0.0;
+  if (!command(target, "close gripper", stopped_at, message)) {return false;}
+  if (std::isnan(stopped_at)) {
+    grasp = Grasp::Unknown;
+    return true;
+  }
+  // How far short of the target, toward open: positive when something kept the fingers apart
+  const double opening = config_.open_position > config_.closed_position ? 1.0 : -1.0;
+  const double short_of = (stopped_at - target) * opening;
+  grasp = short_of > config_.held_margin_rad ? Grasp::Held : Grasp::Empty;
+  return true;
+}
+
+bool ActionGripper::command(
+  double position, const std::string & what, double & stopped_at, std::string & message)
 {
   if (!client_->wait_for_action_server(2s)) {
     message = what + ": " + config_.action + " is not available";
@@ -94,6 +114,8 @@ bool ActionGripper::command(double position, const std::string & what, std::stri
     message = what + ": " + code_name(result.code) + " by gripper_action_controller";
     return false;
   }
+  const auto & state = result.result->state.position;
+  stopped_at = state.empty() ? std::nan("") : state.front();
   return true;
 }
 
@@ -104,14 +126,16 @@ ServiceGripper::ServiceGripper(rclcpp::Node & node, const GripperConfig & config
 {
 }
 
-bool ServiceGripper::open(std::string & message)
+bool ServiceGripper::open(double, std::string & message)
 {
   return set(false, "open gripper", message);
 }
 
-bool ServiceGripper::close(std::string & message)
+bool ServiceGripper::close(double, Grasp & grasp, std::string & message)
 {
-  return set(true, "close gripper", message);
+  if (!set(true, "close gripper", message)) {return false;}
+  grasp = Grasp::Unknown;   // arm_driver reads no gripper value
+  return true;
 }
 
 bool ServiceGripper::set(bool closed, const std::string & what, std::string & message)

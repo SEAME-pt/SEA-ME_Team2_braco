@@ -94,6 +94,7 @@ An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-c
 | `/arm/stopped` | `std_msgs/Bool`, latched: STOP latch | `arm_driver` | teleop, page, zero/park, `braco_hardware` |
 | `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | `temperature_monitor` | page |
 | `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage`, ≤ 15 fps, frame `camera_optical_frame` | `camera` (sim: Gazebo's wrist camera, `ros_gz_image`) | page |
+| `/camera/camera_info` | `sensor_msgs/CameraInfo`, same header as each image; default intrinsics until calibrated | `camera` (sim: Gazebo, `ros_gz_bridge`) | vision (planned) |
 | `/arm/take_control` | `braco_interfaces/TakeControl` | `arm_driver` | teleop, page, zero/park, `move_to_pose` (`real:=true`) |
 | `/arm/power_on` | `std_srvs/Trigger` | `arm_driver` | teleop, page, zero/park |
 | `/arm/release_servos` | `std_srvs/Trigger` | `arm_driver` | page, zero/park |
@@ -101,7 +102,7 @@ An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-c
 | `/arm/set_gripper`, `/arm/set_read_only` | `std_srvs/SetBool` | `arm_driver` | clients, `temperature_monitor` |
 | `/move_to_pose` (action) | `braco_interfaces/MoveToPose` (`PoseStamped` goal; result: pose error from TF) | `move_to_pose` (`braco_mission`) | command line, `run_goal_set.py` |
 | `/move_cartesian` (action) | `braco_interfaces/MoveCartesian` (waypoints; result: planned `fraction`, line deviation, error at the last waypoint) | `move_to_pose` (`braco_mission`) | command line, `draw_line.py`, `run_goal_set.py`; later pen drawing |
-| `/pick_and_place` (action) | `braco_interfaces/PickAndPlace` (pick and place `PoseStamped`; feedback: the stage; result: failed stage, pose errors) | `move_to_pose` (`braco_mission`) | command line, page (Pick & place) |
+| `/pick_and_place` (action) | `braco_interfaces/PickAndPlace` (pick and place: a spot name from `braco_mission`'s `config/workspace.yaml` or a `PoseStamped`, an object name; feedback: the stage; result: failed stage, grasp checked, pose errors) | `move_to_pose` (`braco_mission`) | command line, page (Pick & place) |
 
 - **Latest wins:** a new command replaces the pending one, so commands never queue up. Clients stream short moves only while `/joint_states` is fresh.
 - **Limits:** angles are clamped to `JOINT_LIMITS` (`mycobot.hpp`). Poses below the table margin are refused.
@@ -161,7 +162,7 @@ One colcon workspace, `ros2_ws/src`, mounted at `/ws`. Each package has a README
 | [`braco_workcell`](../../ros2_ws/src/braco_workcell/README.md) | The arm on the lab bench: `braco_description`'s model plus the two tables, the one place of the bench's measurements; every launch that builds a robot model uses it (no Gazebo, so also on the Jetson) | done |
 | [`braco_simulation`](../../ros2_ws/src/braco_simulation/README.md) | Gazebo launch, the lab bench world (floor, light, physics, spots) and the scripts that move the simulated arm (PC only) | done |
 | [`braco_moveit_config`](../../ros2_ws/src/braco_moveit_config/README.md) | MoveIt 2 config (SRDF, kinematics, joint limits, controllers), demo with mock hardware, launches on the Gazebo arm and the real arm | done |
-| [`braco_mission`](../../ros2_ws/src/braco_mission/README.md) | `move_to_pose`: a Cartesian pose goal and straight lines through MoveIt 2 (C++) | `move_to_pose` done |
+| [`braco_mission`](../../ros2_ws/src/braco_mission/README.md) | `move_to_pose`: a Cartesian pose goal, straight lines and pick and place through MoveIt 2 (C++); the named spots and objects in `config/workspace.yaml` | `move_to_pose` done |
 
 ```
 mycobot_cpp   braco_interfaces
@@ -192,7 +193,7 @@ braco_camera braco_hardware braco_workcell ──► braco_description
 | | PC | Jetson Nano | Raspberry Pi 5 |
 |---|---|---|---|
 | Image | `braco-image/pc` | `braco-image/jetson` | `braco-image/rasp` (MoveIt 2 without a GUI) |
-| `dev` | stays up: shell, build, test, RViz2, PlotJuggler, web page, `make moveit` (`move_group` for the real arm) | throw-away (`run --rm`): build, shell | throw-away (`run --rm`): build, shell |
+| `dev` | stays up: shell, build, test, RViz2 (`make camera-gui`: camera image and frames), PlotJuggler, web page, `make moveit` (`move_group` for the real arm) | throw-away (`run --rm`): build, shell | throw-away (`run --rm`): build, shell |
 | System | `sim` (optional, `SIM=1`): Gazebo + controllers + `move_group` (`SIM_MOVEIT=true`, the default) | `real`: `arm_driver`, `temperature_monitor`, `joystick_teleop`, `camera`, `robot_state_publisher`, `ros2_control_node`; `make zero` / `park` / `resume` / `bench` / `fault` run in it | `mission`: `move_group` (no RViz) and `move_to_pose` on the real arm (`braco_mission`'s `mission.launch.py`); no devices |
 | ROS domain | per teammate, 20–29 (27 if unlisted; 28 the `braco_hardware` test, 29 the MoveIt launch test) | 22 | 22, only over the cable to the Jetson (`compose/rasp.yml`) |
 | Builds | everything | `--packages-up-to braco_bringup` | `--packages-up-to braco_mission` |
@@ -304,7 +305,7 @@ Real arm (ADR-0004): move_group on the PC, the arm on the Jetson, both on domain
 
 ## 10. Status
 
-**Done:** single serial owner · one control owner · STOP latch ([ADR-0005](../decisions/ADR-0005-stop-latch.md)) · STOP on serial link loss · fault rehearsal script (`make fault`, [safety.md §10](../guides/safety.md#10-faults-rehearsed)) · one thermal authority · rest on overheat · `braco_*` layout with READMEs · one Makefile (`mk/`) · simulation · validated URDF ([report](../hardware/urdf-sim-to-real.md)) · trajectories through `arm_driver` as a lifecycle node ([ADR-0004](../decisions/ADR-0004-trajectories-through-arm-driver.md)) · `braco_moveit_config`: MoveIt 2 config, Gazebo and real-arm launches · `braco_mission`: `/move_to_pose` and `/move_cartesian`, control held as `mission` on the real arm · `braco_hardware` `SystemInterface`: `read()` and `write()` · `arm_controller` on the real arm · domain check before MoveIt · timing budget ([timing-budget.md](timing-budget.md)) · `SCHED_FIFO` measured, not enabled ([timing-budget.md](timing-budget.md#sched_fifo)) · measured CPU/RAM ([resources.md](resources.md)).
+**Done:** single serial owner · one control owner · STOP latch ([ADR-0005](../decisions/ADR-0005-stop-latch.md)) · STOP on serial link loss · fault rehearsal script (`make fault`, [safety.md §10](../guides/safety.md#10-faults-rehearsed)) · one thermal authority · rest on overheat · `braco_*` layout with READMEs · one Makefile (`mk/`) · simulation · validated URDF ([report](../hardware/urdf-sim-to-real.md)) · trajectories through `arm_driver` as a lifecycle node ([ADR-0004](../decisions/ADR-0004-trajectories-through-arm-driver.md)) · `braco_moveit_config`: MoveIt 2 config, Gazebo and real-arm launches · `braco_mission`: `/move_to_pose`, `/move_cartesian` and `/pick_and_place` (named spots and objects), control held as `mission` on the real arm · `braco_hardware` `SystemInterface`: `read()` and `write()` · `arm_controller` on the real arm · domain check before MoveIt · timing budget ([timing-budget.md](timing-budget.md)) · `SCHED_FIFO` measured, not enabled ([timing-budget.md](timing-budget.md#sched_fifo)) · measured CPU/RAM ([resources.md](resources.md)).
 
 **Differs from the target (accepted):**
 
@@ -318,7 +319,7 @@ Real arm (ADR-0004): move_group on the PC, the arm on the Jetson, both on domain
 | Dedicated e-stop node | software STOP on `/arm/command`, latched in `arm_driver` until `make resume` (gate 1, [ADR-0005](../decisions/ADR-0005-stop-latch.md)); no wired e-stop |
 
 **Pending:**
-- `braco_mission` beyond `move_to_pose` and `move_cartesian`: the mission state machine
+- `braco_mission` beyond `move_to_pose`, `move_cartesian` and `pick_and_place`: the mission state machine
 - The Jetson / Raspberry Pi split ([ADR-0007](../decisions/ADR-0007-jetson-raspberry-pi-link.md)): starting the Pi's system at boot, a link-loss guard on the Jetson
 
 ---

@@ -44,11 +44,27 @@ using LifecycleState = lifecycle_msgs::msg::State;
 constexpr const char * SOURCE = "mission";   // control owner name (ADR-0002, ADR-0004)
 constexpr const char * HARDWARE = "BracoSystem";       // <ros2_control name> of braco.real.xacro
 constexpr const char * CONTROLLER = "arm_controller";  // controllers.yaml
+// Longest wait, after a cancel, for rclcpp_action to mark the goal canceling (it does it right
+// after the cancel callback returns)
+constexpr std::chrono::seconds CANCELING_WAIT{1};
 
 Pose from_msg(const geometry_msgs::msg::Pose & p)
 {
   return {{p.position.x, p.position.y, p.position.z},
     {p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w}};
+}
+
+geometry_msgs::msg::Pose to_msg(const Pose & p)
+{
+  geometry_msgs::msg::Pose out;
+  out.position.x = p.position.x;
+  out.position.y = p.position.y;
+  out.position.z = p.position.z;
+  out.orientation.x = p.orientation.x;
+  out.orientation.y = p.orientation.y;
+  out.orientation.z = p.orientation.z;
+  out.orientation.w = p.orientation.w;
+  return out;
 }
 
 std::chrono::duration<double> seconds(double s)
@@ -84,10 +100,16 @@ MoveToPoseNode::MoveToPoseNode(
     declare_parameter<double>("gripper_open_position", gripper_config_.open_position);
   gripper_config_.closed_position =
     declare_parameter<double>("gripper_closed_position", gripper_config_.closed_position);
+  gripper_config_.held_margin_rad =
+    declare_parameter<double>("gripper_held_margin_rad", gripper_config_.held_margin_rad);
   gripper_config_.timeout_s =
     declare_parameter<double>("gripper_timeout_s", gripper_config_.timeout_s);
   gripper_config_.settle_s =
     declare_parameter<double>("gripper_settle_s", gripper_config_.settle_s);
+  const std::string workspace_file = declare_parameter<std::string>("workspace_file", "");
+  if (!workspace_file.empty()) {
+    workspace_ = load_workspace(workspace_file);   // throws WorkspaceError: the node stops
+  }
 
   if (!make_motion_group_) {
     make_motion_group_ = [](const rclcpp::Node::SharedPtr & node, const MotionConfig & config) {
@@ -238,6 +260,7 @@ rclcpp_action::GoalResponse MoveToPoseNode::accept()
     return rclcpp_action::GoalResponse::REJECT;
   }
   stop_in_goal_ = false;
+  cancel_in_goal_ = false;
   return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
 }
 
@@ -254,6 +277,7 @@ void MoveToPoseNode::on_stopped(bool latched)
 
 rclcpp_action::CancelResponse MoveToPoseNode::cancel()
 {
+  cancel_in_goal_ = true;   // before the stop: the goal's thread may see the move end at once
   motion_group_->stop();
   return rclcpp_action::CancelResponse::ACCEPT;
 }
@@ -262,14 +286,23 @@ template<typename Handle, typename Result>
 void MoveToPoseNode::finish(
   const std::shared_ptr<Handle> & goal, const std::shared_ptr<Result> & result, bool say_why)
 {
-  if (goal->is_canceling() || stop_in_goal_) {result->success = false;}
-  if (say_why && goal->is_canceling()) {
+  const bool cancelled = cancel_in_goal_ || goal->is_canceling();
+  if (cancelled) {
+    // canceled() needs the goal canceling, which rclcpp_action sets right after cancel()
+    // returns: wait for it, briefly
+    const auto until = std::chrono::steady_clock::now() + CANCELING_WAIT;
+    while (!goal->is_canceling() && std::chrono::steady_clock::now() < until) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  }
+  if (cancelled || stop_in_goal_) {result->success = false;}
+  if (say_why && cancelled) {
     result->message = "cancelled: " + result->message;
   } else if (say_why && stop_in_goal_) {
     result->message = "STOP latched in arm_driver: " + result->message;
   }
   RCLCPP_INFO(get_logger(), "%s", result->message.c_str());
-  if (goal->is_canceling()) {
+  if (cancelled && goal->is_canceling()) {
     goal->canceled(result);
   } else if (result->success) {
     goal->succeed(result);
@@ -360,29 +393,52 @@ void MoveToPoseNode::run_pick_and_place(const std::shared_ptr<PickGoalHandle> & 
   result->place_position_error_m = std::nan("");
   result->place_orientation_error_rad = std::nan("");
   const auto & request = *goal->get_goal();
+  const double approach_height_m =
+    request.approach_height_m == 0.0 ? approach_height_m_ : request.approach_height_m;
 
+  // The names first: a goal that cannot run is refused before anything moves
   std::string why;
-  const std::optional<Pose> pick = in_planning_frame(request.pick, why);
-  const std::optional<Pose> place = pick ? in_planning_frame(request.place, why) : std::nullopt;
+  ObjectSpec object;
+  if (!request.object.empty() && !workspace_) {
+    why = "goal refused: object '" + request.object + "' named but no workspace_file loaded";
+  } else if (workspace_) {
+    const std::string unknown = find_object(*workspace_, request.object, object);
+    if (!unknown.empty()) {why = "goal refused: " + unknown;}
+  }
+  std::optional<Pose> pick;
+  std::optional<Pose> place;
+  if (why.empty()) {
+    pick = pick_place_end(
+      "pick", request.pick_spot, request.pick, object, approach_height_m, why);
+  }
+  if (pick) {
+    place = pick_place_end(
+      "place", request.place_spot, request.place, object, approach_height_m, why);
+  }
   if (!pick || !place) {
     result->failed_stage = stage::GOAL;
-    result->message = why;   // goal refused: no transform ...
+    result->message = why;   // goal refused: unknown name, no transform ...
   } else {
     PickPlaceRequest r;
     r.pick = *pick;
     r.place = *place;
-    r.approach_height_m =
-      request.approach_height_m == 0.0 ? approach_height_m_ : request.approach_height_m;
+    r.approach_height_m = approach_height_m;
     r.eef_step_m = eef_step_m_;
+    r.gripper_open = object.gripper_open;
+    r.gripper_closed = object.gripper_closed;
     // Asked before every stage: a cancel, or a STOP latched while the goal runs
     const Interrupted interrupted = [this, goal]() {
-        if (goal->is_canceling()) {return std::string("cancelled");}
+        if (cancel_in_goal_ || goal->is_canceling()) {return std::string("cancelled");}
         if (stop_in_goal_) {return std::string("STOP latched in arm_driver");}
         return std::string();
       };
+    // The object's speed cap for this goal only: the other actions run at the node's scaling
+    motion_group_->set_velocity_cap(object.max_velocity_scaling);
     const PickPlaceOutcome o = pick_and_place(*this, *gripper_, r, settings_, interrupted);
+    motion_group_->set_velocity_cap(1.0);
     result->success = o.success;
     result->failed_stage = o.failed_stage;
+    result->grasp_checked = o.grasp_checked;
     result->pick_position_error_m = o.pick_error.position_m;
     result->pick_orientation_error_rad = o.pick_error.orientation_rad;
     result->place_position_error_m = o.place_error.position_m;
@@ -390,6 +446,38 @@ void MoveToPoseNode::run_pick_and_place(const std::shared_ptr<PickGoalHandle> & 
     result->message = o.message;
   }
   finish(goal, result, false);
+}
+
+std::optional<Pose> MoveToPoseNode::pick_place_end(
+  const char * which, const std::string & spot, const geometry_msgs::msg::PoseStamped & pose,
+  const ObjectSpec & object, double approach_height_m, std::string & message)
+{
+  if (spot.empty()) {return in_planning_frame(pose, message);}
+  const std::string prefix = std::string("goal refused: ") + which;
+  if (!workspace_) {
+    message = prefix + " spot '" + spot + "' named but no workspace_file loaded";
+    return std::nullopt;
+  }
+  // A pose too: which one was meant is not clear. An unset pose is all zeros but w, which a
+  // message starts at 1 (the identity rotation) and a YAML goal may set to 0
+  const auto & p = pose.pose;
+  if (!pose.header.frame_id.empty() || p.position.x != 0.0 || p.position.y != 0.0 ||
+    p.position.z != 0.0 || p.orientation.x != 0.0 || p.orientation.y != 0.0 ||
+    p.orientation.z != 0.0)
+  {
+    message = prefix + ": both a spot and a pose given, set one";
+    return std::nullopt;
+  }
+  Pose tcp{};
+  const std::string why = spot_target(*workspace_, spot, object, approach_height_m, tcp);
+  if (!why.empty()) {
+    message = prefix + ": " + why;
+    return std::nullopt;
+  }
+  geometry_msgs::msg::PoseStamped stamped;
+  stamped.header.frame_id = workspace_->frame;
+  stamped.pose = to_msg(tcp);
+  return in_planning_frame(stamped, message);
 }
 
 std::optional<Pose> MoveToPoseNode::in_planning_frame(

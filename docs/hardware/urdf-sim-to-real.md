@@ -81,8 +81,9 @@ world -> g_base -> base_link -> link1 -> link2 -> link3 -> link4 -> link5 -> lin
   `mycobot_280_pi_with_camera_flange.urdf`); its direction (`tool0` +x) matches the real arm's front and back photos at
   the zero pose (camera flange photos in [inventory.md](inventory.md)).
 - `camera_link`: on the lens, from the vendor mesh: **(41.5, 0, 12) mm in `tool0`**, looking along `tool0` +z like the
-  gripper (`camera_link` x = `tool0` z, REP-103). The roll of the image about the viewing axis is not known from the
-  model: the hand-eye calibration sets it.
+  gripper (`camera_link` x = `tool0` z, REP-103). Rolled 90° about the viewing axis, from the real camera on
+  2026-12-09 (Jetson Nano, live `/camera/image_raw/compressed`): the gripper is on the image's left, so the image's
+  axes are `tool0`'s (right = x, down = y). The hand-eye calibration refines it.
 - `camera_optical_frame`: z forward, x right, y down (rotation `-pi/2, 0, -pi/2` from `camera_link`).
 
 Frame tree PDFs:

@@ -35,6 +35,7 @@ const STAGE_LABELS = {
   pre_grasp: ["Above the object", "point-to-point move, approach height above the pick"],
   approach_pick: ["Down to the object", "straight line"],
   close: ["Close gripper", "stalling on the object counts as closed"],
+  grasp_check: ["Object held?", "Gazebo only: the real arm cannot read the gripper"],
   retreat_pick: ["Lift", "straight line up"],
   pre_place: ["Above the target", "point-to-point move"],
   approach_place: ["Down to the target", "straight line"],

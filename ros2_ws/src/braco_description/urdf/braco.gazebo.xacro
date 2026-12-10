@@ -78,7 +78,8 @@
          camera_optical_frame, like the real ones. Gazebo publishes /camera/image_raw and
          /camera/camera_info; launch/gazebo.launch.py bridges them to ROS. Rendered by the
          world's Sensors system (worlds/lab_bench.sdf).
-         UNMEASURED: the real lens's field of view; 60 deg horizontal until it is measured. -->
+         UNMEASURED: the real lens's field of view; 60 deg horizontal until it is measured. Same
+         as hfov_deg in braco.yaml (the real camera's default camera_info), test_urdf.py checks. -->
     <gazebo reference="camera_link">
       <sensor name="wrist_camera" type="camera">
         <always_on>true</always_on>
