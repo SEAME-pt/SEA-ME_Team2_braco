@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Semantic description of the braco arm for MoveIt 2. The geometry is in
-  braco_description/urdf/braco.urdf.xacro; this file only names the planning groups, the end
-  effector, the named states and the link pairs that never need a collision check.
+  braco_workcell/urdf/workcell.urdf.xacro (the arm of braco_description on the lab bench); this
+  file only names the planning groups, the end effector, the named states and the link pairs that
+  never need a collision check.
 
   Joint and link names: braco.urdf.xacro (world -> g_base -> base_link -> link1 ... link6 -> tool0
-  -> gripper_base / tcp / camera_mount).
+  -> gripper_base / tcp / camera_mount) and workcell.urdf.xacro (world -> lab_table_left,
+  lab_table_right).
 -->
 <robot name="braco">
 
@@ -129,5 +131,17 @@
   <disable_collisions link1="gripper_left1" link2="gripper_left2" reason="User"/>
   <disable_collisions link1="gripper_right1" link2="gripper_right2" reason="User"/>
   <disable_collisions link1="base_link" link2="link2" reason="User"/>
+
+  <!-- The lab bench (braco_workcell), turned off by hand: the G-base stands on the left table's
+       top (touching it, world z = 0) and next to the right one, the Jetson casing (base_link)
+       sits on the G-base, and the two tables never move. None of them moves with the arm's
+       joints, so a check between them would only ever report the mount itself. Every other
+       link of the arm is still checked against both tables: that is what keeps plans above the
+       bench. -->
+  <disable_collisions link1="g_base" link2="lab_table_left" reason="Adjacent"/>
+  <disable_collisions link1="g_base" link2="lab_table_right" reason="Adjacent"/>
+  <disable_collisions link1="base_link" link2="lab_table_left" reason="Never"/>
+  <disable_collisions link1="base_link" link2="lab_table_right" reason="Never"/>
+  <disable_collisions link1="lab_table_left" link2="lab_table_right" reason="Never"/>
 
 </robot>

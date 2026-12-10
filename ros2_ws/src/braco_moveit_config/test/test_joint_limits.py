@@ -34,7 +34,6 @@ import yaml
 
 PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_DIR = os.path.dirname(PACKAGE_DIR)   # ros2_ws/src (/ws/src in the container)
-DESCRIPTION_DIR = os.path.join(SRC_DIR, 'braco_description')
 MYCOBOT_HPP = os.environ.get('MYCOBOT_HPP') or os.path.join(
     SRC_DIR, 'mycobot_cpp', 'includes', 'mycobot.hpp')
 JOINT_LIMITS_YAML = os.path.join(PACKAGE_DIR, 'config', 'joint_limits.yaml')
@@ -65,7 +64,7 @@ def yaml_limits():
 def urdf_limits():
     """{joint: <limit> attributes as floats} of the model MoveIt loads."""
     with open(os.path.join(PACKAGE_DIR, 'config', 'braco.urdf.xacro'), encoding='utf-8') as f:
-        text = f.read().replace('$(find braco_description)', DESCRIPTION_DIR)
+        text = f.read()   # its include, $(find braco_workcell), resolves through the ament index
     doc = xacro.parse(text)
     xacro.process_doc(doc)
     robot = ET.fromstring(doc.toxml())

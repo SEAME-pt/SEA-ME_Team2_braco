@@ -1,0 +1,112 @@
+<?xml version="1.0"?>
+<!--
+  braco_workcell: the lab bench with the arm on it. The one description of the bench that Gazebo,
+  MoveIt, RViz and the real arm all read, so a bench measurement lives in one place.
+
+    world -> g_base -> base_link -> ... (the arm, braco_description's braco.urdf.xacro, unchanged)
+             g_base -> lab_table_left, lab_table_right (fixed)
+
+  `world` stays what braco.urdf.xacro makes it: the table surface under the arm's G-base. Goals,
+  the web page and RViz use `world` with that meaning, so the tables are placed around the arm,
+  not the arm on a floor frame.
+
+  The tables hang from g_base, not from world: Gazebo's Bullet Featherstone physics (the engine
+  the gripper's mimic joints need) builds a model as one tree with one link fixed to the world,
+  and dropped the pose of the other ones (both tables appeared at the origin, 2026-12-09).
+  world -> g_base is the identity, so the tables stand at the same place.
+
+  Arguments: those of braco.urdf.xacro (gripper_actuated, gazebo, real_arm), passed on as they are.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="braco">
+
+  <!-- The arm. Its xacro:arg defaults apply; mappings given to this file reach it. The SRDF names
+       the robot "braco", so this file keeps the same name. -->
+  <xacro:include filename="$(find braco_description)/urdf/braco.urdf.xacro"/>
+
+  <!-- The lab bench: two white tables joined along their long sides, a narrow gap between them.
+       Measured with a tape measure on the lab bench, 2026-11-30: tables of 1.80 x 0.60 m, top
+       surface 0.74 m above the floor (two readings, 73.8 and 73.9 cm, under the arm's base), top
+       0.020 m thick (two points on the edge), gap 0.010 m. -->
+  <xacro:property name="table_length" value="1.80"/>   <!-- along x, the gap's direction -->
+  <xacro:property name="table_width" value="0.60"/>    <!-- along y, across the gap -->
+  <xacro:property name="table_height" value="0.74"/>   <!-- floor to the top surface -->
+  <xacro:property name="table_top_thickness" value="0.020"/>
+  <xacro:property name="table_gap" value="0.010"/>
+
+  <!-- Where the arm stands: the axis of joint 1 from the tables' rear edge (their short sides) and
+       from the middle of the gap, on the left table. Measured with a tape measure, 2026-11-30. -->
+  <xacro:property name="arm_from_rear_edge" value="0.090"/>
+  <xacro:property name="arm_from_gap" value="0.0875"/>
+
+  <!-- Only the look: legs 5 cm square, 4 cm in from the edges. UNMEASURED: the tables' mass. They
+       are fixed to the world, so only the positive-mass rule of the model needs it. -->
+  <xacro:property name="table_leg_side" value="0.05"/>
+  <xacro:property name="table_leg_inset" value="0.04"/>
+  <xacro:property name="table_mass" value="20.0"/>
+
+  <material name="lab_table_white">
+    <color rgba="0.95 0.95 0.95 1"/>
+  </material>
+  <material name="lab_table_leg_grey">
+    <color rgba="0.7 0.7 0.7 1"/>
+  </material>
+
+  <!-- One leg, under a corner of the top (sx, sy: +1 or -1). Visual only. -->
+  <xacro:macro name="lab_table_leg" params="sx sy">
+    <visual>
+      <origin xyz="${sx * (table_length / 2 - table_leg_inset)}
+                   ${sy * (table_width / 2 - table_leg_inset)}
+                   ${-table_top_thickness / 2 - (table_height - table_top_thickness) / 2}"/>
+      <geometry>
+        <box size="${table_leg_side} ${table_leg_side} ${table_height - table_top_thickness}"/>
+      </geometry>
+      <material name="lab_table_leg_grey"/>
+    </visual>
+  </xacro:macro>
+
+  <!-- One table. Its frame is the centre of the top board; `side` is +1 for the table the arm
+       stands on (left, y > 0 in the bench) and -1 for the other one. Only the top collides:
+       MoveIt plans around it, the legs are out of the arm's reach. -->
+  <xacro:macro name="lab_table" params="name side">
+    <link name="${name}">
+      <visual>
+        <geometry>
+          <box size="${table_length} ${table_width} ${table_top_thickness}"/>
+        </geometry>
+        <material name="lab_table_white"/>
+      </visual>
+      <xacro:lab_table_leg sx="1" sy="1"/>
+      <xacro:lab_table_leg sx="1" sy="-1"/>
+      <xacro:lab_table_leg sx="-1" sy="1"/>
+      <xacro:lab_table_leg sx="-1" sy="-1"/>
+      <collision>
+        <geometry>
+          <box size="${table_length} ${table_width} ${table_top_thickness}"/>
+        </geometry>
+      </collision>
+      <inertial>
+        <mass value="${table_mass}"/>
+        <inertia ixx="${table_mass * (table_width ** 2 + table_top_thickness ** 2) / 12}"
+                 ixy="0" ixz="0"
+                 iyy="${table_mass * (table_length ** 2 + table_top_thickness ** 2) / 12}"
+                 iyz="0"
+                 izz="${table_mass * (table_length ** 2 + table_width ** 2) / 12}"/>
+      </inertial>
+    </link>
+    <!-- From the arm to the table's centre: half a table along x from the rear edge, half a
+         table and half the gap across it; the top surface is world z = 0 (g_base is at the
+         world's origin, see the top of this file). -->
+    <joint name="g_base_to_${name}" type="fixed">
+      <parent link="g_base"/>
+      <child link="${name}"/>
+      <origin xyz="${table_length / 2 - arm_from_rear_edge}
+                   ${side * (table_width / 2 + table_gap / 2) - arm_from_gap}
+                   ${-table_top_thickness / 2}"
+              rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:lab_table name="lab_table_left" side="1"/>
+  <xacro:lab_table name="lab_table_right" side="-1"/>
+
+</robot>

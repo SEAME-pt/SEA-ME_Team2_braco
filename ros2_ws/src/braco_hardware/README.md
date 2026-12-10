@@ -103,7 +103,7 @@ Nobody runs the plugin by hand. On the real arm, `make up` runs `braco.launch.py
 
 | # | What happens | Where |
 |---|---|---|
-| 1 | The robot model (URDF) is built with the real-arm option on | `braco_description/urdf/braco.urdf.xacro real_arm:=true` |
+| 1 | The robot model (URDF) is built with the real-arm option on: the arm on the lab bench, `braco_description`'s model inside | `braco_workcell/urdf/workcell.urdf.xacro real_arm:=true` |
 | 2 | The model names the plugin to use: `braco_hardware/BracoSystem` | `braco_description/urdf/braco.real.xacro` |
 | 3 | `ros2_control_node` reads the model and finds that name | |
 | 4 | It looks the name up and loads the plugin's library | `braco_hardware.xml` → `libbraco_hardware.so` |

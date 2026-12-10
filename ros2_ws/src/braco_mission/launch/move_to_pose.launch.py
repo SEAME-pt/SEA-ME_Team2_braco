@@ -51,8 +51,9 @@ from moveit_configs_utils import MoveItConfigsBuilder
 
 def moveit_config(mappings):
     """Return the MoveIt config of braco_moveit_config with the model built with `mappings`."""
-    model = os.path.join(get_package_share_directory('braco_description'),
-                         'urdf', 'braco.urdf.xacro')
+    # The arm on the lab bench (braco_workcell), the model move_group plans with
+    model = os.path.join(get_package_share_directory('braco_workcell'),
+                         'urdf', 'workcell.urdf.xacro')
     return (
         MoveItConfigsBuilder('braco', package_name='braco_moveit_config')
         .robot_description(file_path=model, mappings=mappings)

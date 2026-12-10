@@ -26,6 +26,9 @@ are in [`docs/hardware/urdf-sim-to-real.md`](../../../docs/hardware/urdf-sim-to-
 
 ## Who uses it
 
+Every launch builds it through [`braco_workcell`](../braco_workcell/README.md), which adds the lab bench's tables
+around the arm and passes these arguments on.
+
 | Who | Builds the model with | Hardware under the controllers |
 |---|---|---|
 | Simulation ([`braco_simulation`](../braco_simulation/README.md)) | `gazebo:=true gripper_actuated:=true` | `GazeboSimSystem` |

@@ -34,7 +34,7 @@
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>moveit_configs_utils</exec_depend>
   <exec_depend>braco_moveit_config</exec_depend>
-  <exec_depend>braco_description</exec_depend>
+  <exec_depend>braco_workcell</exec_depend>
   <!-- scripts/draw_line.py and scripts/run_goal_set.py (python3-yaml) -->
   <exec_depend>rclpy</exec_depend>
   <exec_depend>tf2_ros_py</exec_depend>
