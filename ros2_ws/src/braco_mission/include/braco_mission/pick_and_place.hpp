@@ -12,20 +12,23 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// pick_and_place: the stages of one goal (issue #148), built on move_to_pose and move_cartesian.
+// pick_and_place: the stages of one goal, built on move_to_pose and move_cartesian.
 //
-//   goal            a pick or place pose that is not a pose, or an approach height out of
-//                   (0, MAX_APPROACH_HEIGHT_M], is refused before anything else
+//   goal            a pick or place pose that is not a pose, an approach height out of
+//                   (0, MAX_APPROACH_HEIGHT_M], or gripper openings out of 0 <= closed < open
+//                   <= 1, is refused before anything else
 //   control         with `use_control` (the real arm): take the control as "mission" once and
 //                   hold it for the whole sequence, arm_controller active (ADR-0004)
-//   open            open the gripper
+//   open            open the gripper to `gripper_open`
 //   pre_grasp       move_to_pose `approach_height_m` above the pick pose (+z of the planning frame)
 //   approach_pick   straight line down to the pick pose: its pose error is the pick error
-//   close           close the gripper on the object
+//   close           close the gripper toward `gripper_closed`, on the object
+//   grasp_check     the gripper got to `gripper_closed`: it holds nothing, the goal fails here.
+//                   A gripper that cannot tell (the real arm) goes on, `grasp_checked` false
 //   retreat_pick    straight line up, back above the pick pose
 //   pre_place       move_to_pose above the place pose
 //   approach_place  straight line down to the place pose: its pose error is the place error
-//   release         open the gripper
+//   release         open the gripper to `gripper_open`
 //   retreat_place   straight line up, above the place pose
 //
 // The first stage that fails ends the goal: nothing moves after it, and it is `failed_stage`.
@@ -69,6 +72,7 @@ constexpr const char * OPEN = "open";
 constexpr const char * PRE_GRASP = "pre_grasp";
 constexpr const char * APPROACH_PICK = "approach_pick";
 constexpr const char * CLOSE = "close";
+constexpr const char * GRASP_CHECK = "grasp_check";
 constexpr const char * RETREAT_PICK = "retreat_pick";
 constexpr const char * PRE_PLACE = "pre_place";
 constexpr const char * APPROACH_PLACE = "approach_place";
@@ -82,12 +86,15 @@ struct PickPlaceRequest
   Pose place;                      // tcp where the object is let go
   double approach_height_m = 0.05;
   double eef_step_m = 0.005;       // the straight lines
+  double gripper_open = 1.0;       // fraction, 0 closed .. 1 fully open (the workspace's object)
+  double gripper_closed = 0.0;     // commanded to hold it; it stalls on the object before
 };
 
 struct PickPlaceOutcome
 {
   bool success = false;
   std::string failed_stage;        // empty on success
+  bool grasp_checked = false;      // the gripper told the object is held (Gazebo)
   PoseError pick_error{std::numeric_limits<double>::quiet_NaN(),
     std::numeric_limits<double>::quiet_NaN()};
   PoseError place_error{std::numeric_limits<double>::quiet_NaN(),

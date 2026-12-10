@@ -39,6 +39,7 @@ STAGES = (
     'pre_grasp',
     'approach_pick',
     'close',
+    'grasp_check',
     'retreat_pick',
     'pre_place',
     'approach_place',

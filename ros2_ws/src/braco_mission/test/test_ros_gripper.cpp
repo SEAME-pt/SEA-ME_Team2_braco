@@ -13,12 +13,13 @@
 // limitations under the License.
 
 // ActionGripper and ServiceGripper against a fake gripper_action_controller and a fake
-// /arm/set_gripper, served by a test node in the same executor (#148).
+// /arm/set_gripper, served by a test node in the same executor.
 
 #include <gtest/gtest.h>
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -30,6 +31,7 @@
 
 using namespace std::chrono_literals;
 using braco_mission::ActionGripper;
+using braco_mission::Grasp;
 using braco_mission::GripperConfig;
 using braco_mission::ServiceGripper;
 using braco_mission::make_gripper;
@@ -98,7 +100,12 @@ protected:
       [this](std::shared_ptr<CommandHandle> goal) {
         auto result = std::make_shared<Command::Result>();
         if (answer_ == Answer::Succeed) {
-          result->reached_goal = true;
+          // Where the joint stopped: at the command, unless `stops_at_` says; none if !says_
+          const double commanded = goal->get_goal()->command.position.at(0);
+          const double at = std::isnan(stops_at_.load()) ? commanded : stops_at_.load();
+          if (says_) {result->state.position = {at};}
+          result->reached_goal = at == commanded;
+          result->stalled = at != commanded;
           goal->succeed(result);
         } else if (answer_ == Answer::Abort) {
           goal->abort(result);
@@ -140,6 +147,9 @@ protected:
   std::thread spinner_;
 
   std::atomic<Answer> answer_{Answer::Succeed};
+  // Where the joint stops (an object between the fingers); NaN: at the command
+  std::atomic<double> stops_at_{std::nan("")};
+  std::atomic<bool> says_{true};   // the result has the joint's state
   std::atomic<bool> granted_{true};
   std::atomic<int> cancels_{0};
   rclcpp_action::Server<Command>::SharedPtr server_;
@@ -179,8 +189,9 @@ TEST_F(RosGripperTest, ActionGripperCommandsTheMasterJoint)
   serve_action();
   spin();
   std::string message;
-  EXPECT_TRUE(gripper.open(message)) << message;
-  EXPECT_TRUE(gripper.close(message)) << message;
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_TRUE(gripper.open(1.0, message)) << message;
+  EXPECT_TRUE(gripper.close(0.0, grasp, message)) << message;
   EXPECT_EQ(positions(), (std::vector<double>{0.15, -0.74}));
   std::lock_guard<std::mutex> lock(mutex_);
   EXPECT_EQ(names_, std::vector<std::string>{"gripper_controller"});
@@ -193,8 +204,10 @@ TEST_F(RosGripperTest, ActionGripperAbortedIsAFailure)
   serve_action();
   spin();
   std::string message;
-  EXPECT_FALSE(gripper.close(message));
+  Grasp grasp = Grasp::Held;
+  EXPECT_FALSE(gripper.close(0.0, grasp, message));
   EXPECT_TRUE(contains(message, "close gripper: aborted")) << message;
+  EXPECT_EQ(grasp, Grasp::Held);   // not set on a failure
 }
 
 TEST_F(RosGripperTest, ActionGripperRejectedIsAFailure)
@@ -204,7 +217,7 @@ TEST_F(RosGripperTest, ActionGripperRejectedIsAFailure)
   serve_action();
   spin();
   std::string message;
-  EXPECT_FALSE(gripper.open(message));
+  EXPECT_FALSE(gripper.open(1.0, message));
   EXPECT_TRUE(contains(message, "refused")) << message;
 }
 
@@ -215,7 +228,8 @@ TEST_F(RosGripperTest, ActionGripperTimesOutAndCancels)
   serve_action();
   spin();
   std::string message;
-  EXPECT_FALSE(gripper.close(message));
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_FALSE(gripper.close(0.0, grasp, message));
   EXPECT_TRUE(contains(message, "not done in")) << message;
   for (int i = 0; i < 50 && cancels_ == 0; ++i) {
     std::this_thread::sleep_for(20ms);
@@ -228,8 +242,73 @@ TEST_F(RosGripperTest, ActionGripperWithoutControllerFails)
   ActionGripper gripper(*node_, config_);
   spin();
   std::string message;
-  EXPECT_FALSE(gripper.open(message));
+  EXPECT_FALSE(gripper.open(1.0, message));
   EXPECT_TRUE(contains(message, "is not available")) << message;
+}
+
+TEST_F(RosGripperTest, ActionGripperMapsFractionsOnTheJoint)
+{
+  config_.open_position = 0.15;
+  config_.closed_position = -0.74;
+  ActionGripper gripper(*node_, config_);
+  EXPECT_DOUBLE_EQ(gripper.position(1.0), 0.15);
+  EXPECT_DOUBLE_EQ(gripper.position(0.0), -0.74);
+  EXPECT_DOUBLE_EQ(gripper.position(0.5), -0.295);
+}
+
+TEST_F(RosGripperTest, ActionGripperStoppedShortOfTheCloseHoldsTheObject)
+{
+  config_.open_position = 0.15;
+  config_.closed_position = -0.74;
+  ActionGripper gripper(*node_, config_);
+  stops_at_ = -0.30;   // a block between the fingers
+  serve_action();
+  spin();
+  std::string message;
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_TRUE(gripper.close(0.0, grasp, message)) << message;
+  EXPECT_EQ(grasp, Grasp::Held);
+}
+
+TEST_F(RosGripperTest, ActionGripperAtTheCloseHoldsNothing)
+{
+  config_.open_position = 0.15;
+  config_.closed_position = -0.74;
+  ActionGripper gripper(*node_, config_);
+  stops_at_ = -0.72;   // within held_margin_rad of the command: nothing in between
+  serve_action();
+  spin();
+  std::string message;
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_TRUE(gripper.close(0.0, grasp, message)) << message;
+  EXPECT_EQ(grasp, Grasp::Empty);
+}
+
+TEST_F(RosGripperTest, ActionGripperWithTheOpeningReversedStillTells)
+{
+  // A gripper whose joint grows when it closes
+  config_.open_position = 0.0;
+  config_.closed_position = 0.8;
+  ActionGripper gripper(*node_, config_);
+  stops_at_ = 0.4;
+  serve_action();
+  spin();
+  std::string message;
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_TRUE(gripper.close(0.0, grasp, message)) << message;
+  EXPECT_EQ(grasp, Grasp::Held);
+}
+
+TEST_F(RosGripperTest, ActionGripperWithoutStateCannotTell)
+{
+  ActionGripper gripper(*node_, config_);
+  says_ = false;
+  serve_action();
+  spin();
+  std::string message;
+  Grasp grasp = Grasp::Held;
+  EXPECT_TRUE(gripper.close(0.0, grasp, message)) << message;
+  EXPECT_EQ(grasp, Grasp::Unknown);
 }
 
 // ---- ServiceGripper (real arm) ---------------------------------------------------------
@@ -240,9 +319,11 @@ TEST_F(RosGripperTest, ServiceGripperClosesWithTrue)
   serve_service();
   spin();
   std::string message;
-  EXPECT_TRUE(gripper.open(message)) << message;
-  EXPECT_TRUE(gripper.close(message)) << message;
+  Grasp grasp = Grasp::Held;
+  EXPECT_TRUE(gripper.open(1.0, message)) << message;
+  EXPECT_TRUE(gripper.close(0.0, grasp, message)) << message;
   EXPECT_EQ(requests(), (std::vector<bool>{false, true}));
+  EXPECT_EQ(grasp, Grasp::Unknown);   // arm_driver reads no gripper value
 }
 
 TEST_F(RosGripperTest, ServiceGripperWaitsForTheGripperToMove)
@@ -252,8 +333,9 @@ TEST_F(RosGripperTest, ServiceGripperWaitsForTheGripperToMove)
   serve_service();
   spin();
   std::string message;
+  Grasp grasp = Grasp::Unknown;
   const auto start = std::chrono::steady_clock::now();
-  EXPECT_TRUE(gripper.close(message)) << message;
+  EXPECT_TRUE(gripper.close(0.0, grasp, message)) << message;
   EXPECT_GE(std::chrono::steady_clock::now() - start, 300ms);
 }
 
@@ -264,7 +346,8 @@ TEST_F(RosGripperTest, ServiceGripperRefusalSaysWhy)
   serve_service();
   spin();
   std::string message;
-  EXPECT_FALSE(gripper.close(message));
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_FALSE(gripper.close(0.0, grasp, message));
   EXPECT_EQ(message, "set gripper refused: STOP latched");
 }
 
@@ -273,6 +356,7 @@ TEST_F(RosGripperTest, ServiceGripperWithoutDriverFails)
   ServiceGripper gripper(*node_, config_);
   spin();
   std::string message;
-  EXPECT_FALSE(gripper.close(message));
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_FALSE(gripper.close(0.0, grasp, message));
   EXPECT_TRUE(contains(message, "is not available")) << message;
 }

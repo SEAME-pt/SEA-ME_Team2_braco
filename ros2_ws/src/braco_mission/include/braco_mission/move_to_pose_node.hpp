@@ -16,7 +16,9 @@
 //
 //   action  /move_to_pose     braco_interfaces/action/MoveToPose     point to point
 //   action  /move_cartesian   braco_interfaces/action/MoveCartesian  straight lines
-//   action  /pick_and_place   braco_interfaces/action/PickAndPlace   pick and place (#148)
+//   action  /pick_and_place   braco_interfaces/action/PickAndPlace   pick and place, by pose or
+//                                                                    by the names of the
+//                                                                    workspace file
 //   client  /arm/take_control (only with `use_control`, the real arm: ADR-0004)
 //   clients /controller_manager/{list_hardware_components, set_hardware_component_state,
 //           list_controllers, switch_controller} (only with `use_control`, #101)
@@ -42,7 +44,14 @@
 // pick and place), approach_height_m (0.05: the default of a PickAndPlace goal),
 // gripper (sim | real, anything else: the node does not start), gripper_joint
 // (gripper_controller), gripper_open_position (0.15) / gripper_closed_position (-0.74, rad, sim),
-// gripper_timeout_s (15.0), gripper_settle_s (1.5, real).
+// gripper_held_margin_rad (0.05, sim: the grasp check), gripper_timeout_s (15.0),
+// gripper_settle_s (1.5, real), workspace_file (empty: a PickAndPlace goal by name is refused;
+// a file that does not load: the node does not start, see workspace.hpp).
+//
+// A PickAndPlace goal by name: the spots come from the workspace file in its frame (TF brings
+// them to the planning frame), raised by the object's grasp height; the object also gives the
+// gripper openings and a velocity cap for the goal. An unknown name, a name and a pose for the
+// same end, or a spot out of reach is refused (stage `goal`) before anything moves.
 //
 // In a library, so tests can run it in-process; src/move_to_pose.cpp only holds main().
 // MoveIt 2 is behind MotionGroup: tests pass a fake through the factory.
@@ -67,6 +76,7 @@
 #include "braco_mission/motion_group.hpp"
 #include "braco_mission/pick_and_place.hpp"
 #include "braco_mission/ros_gripper.hpp"
+#include "braco_mission/workspace.hpp"
 #include "controller_manager_msgs/srv/list_controllers.hpp"
 #include "controller_manager_msgs/srv/list_hardware_components.hpp"
 #include "controller_manager_msgs/srv/set_hardware_component_state.hpp"
@@ -148,6 +158,11 @@ private:
   // The goal in the planning frame. An empty frame_id means the planning frame already.
   std::optional<Pose> in_planning_frame(
     const geometry_msgs::msg::PoseStamped & target, std::string & message);
+  // One end of a PickAndPlace goal (`which`: pick or place) in the planning frame: spot `spot`
+  // of the workspace when it is named, `pose` otherwise. Nothing: `message` says why.
+  std::optional<Pose> pick_place_end(
+    const char * which, const std::string & spot, const geometry_msgs::msg::PoseStamped & pose,
+    const ObjectSpec & object, double approach_height_m, std::string & message);
 
   TakeControl::Response::SharedPtr call_take_control(bool release);
 
@@ -167,6 +182,7 @@ private:
   double eef_step_m_ = 0.005;
   double approach_height_m_ = 0.05;
   GripperConfig gripper_config_;
+  std::optional<Workspace> workspace_;   // workspace_file; none: goals by name are refused
 
   MotionGroupFactory make_motion_group_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
@@ -187,6 +203,10 @@ private:
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr stopped_sub_;
   std::atomic<bool> stopped_{false};      // arm/stopped: STOP latched in arm_driver (ADR-0005)
   std::atomic<bool> stop_in_goal_{false};   // a STOP came while the goal ran
+  // A cancel came while the goal ran. Set before cancel() stops the arm: rclcpp_action marks
+  // the goal canceling only after cancel() returns, and the goal's thread can see the stopped
+  // move end in between, with is_canceling() still false.
+  std::atomic<bool> cancel_in_goal_{false};
 };
 
 }  // namespace braco_mission
