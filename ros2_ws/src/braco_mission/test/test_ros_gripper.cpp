@@ -398,25 +398,43 @@ TEST_F(RosGripperTest, ServiceGripperReadsAgainAfterALostReply)
   EXPECT_EQ(reads_, 3);
 }
 
-TEST_F(RosGripperTest, ServiceGripperWithoutAValueCannotTell)
+TEST_F(RosGripperTest, ServiceGripperWithoutAValueFailsTheClose)
 {
   failed_reads_ = 100;
   std::string message;
-  Grasp grasp = Grasp::Held;
-  EXPECT_TRUE(close_reading(59, grasp, message)) << message;
-  EXPECT_EQ(grasp, Grasp::Unknown);
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_FALSE(close_reading(59, grasp, message));
+  EXPECT_EQ(
+    message, "close gripper: no gripper value: read gripper failed: no valid reply from the arm");
   EXPECT_EQ(reads_, 3);   // it gives up
 }
 
-TEST_F(RosGripperTest, ServiceGripperWithAnOlderDriverCannotTell)
+TEST_F(RosGripperTest, ServiceGripperIsReadyWhenItGivesAValue)
+{
+  ServiceGripper gripper(*node_, config_);
+  serve_service();
+  serve_read();
+  spin();
+  std::string message;
+  EXPECT_TRUE(gripper.ready(message)) << message;
+  EXPECT_TRUE(requests().empty());   // it only reads
+  failed_reads_ = 100;
+  EXPECT_FALSE(gripper.ready(message));
+  EXPECT_TRUE(contains(message, "no gripper value")) << message;
+}
+
+// An arm_driver from before /arm/get_gripper: the real arm moved with one on 2026-12-10
+TEST_F(RosGripperTest, ServiceGripperWithAnOlderDriverIsNotReady)
 {
   ServiceGripper gripper(*node_, config_);
   serve_service();   // no /arm/get_gripper
   spin();
   std::string message;
-  Grasp grasp = Grasp::Held;
-  EXPECT_TRUE(gripper.close(0.0, grasp, message)) << message;
-  EXPECT_EQ(grasp, Grasp::Unknown);
+  EXPECT_FALSE(gripper.ready(message));
+  EXPECT_TRUE(contains(message, "is not available")) << message;
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_FALSE(gripper.close(0.0, grasp, message));
+  EXPECT_TRUE(contains(message, "is not available")) << message;
 }
 
 TEST_F(RosGripperTest, ServiceGripperRefusesBadValues)
