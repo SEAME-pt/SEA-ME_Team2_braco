@@ -10,6 +10,7 @@ import sys
 import types
 
 import fault_probe
+import gripper_read
 import pytest
 import serial_capture
 import serial_rtt
@@ -82,6 +83,89 @@ def test_wrong_footer_alone_times_out():
 def test_nothing_times_out():
     ok, raw = serial_rtt.read_reply(FakePort())
     assert not ok and raw == b''
+
+
+# ---- gripper_read: the reply's length is not documented ----
+
+
+def test_gripper_frames():
+    assert gripper_read.frame(0x65) == bytes.fromhex('fe fe 02 65 fa')
+    assert gripper_read.frame(0x66, (1, 50)) == bytes.fromhex('fe fe 04 66 01 32 fa')
+
+
+@pytest.mark.parametrize(
+    'received, data',
+    [
+        ('fe fe 03 65 2a fa', '2a'),
+        ('fe fe 04 65 00 2a fa', '00 2a'),
+        ('00 fe fe fe 03 65 2a fa', '2a'),  # noise before the reply
+        ('fe fe 02 65 fa fe fe 03 65 2a fa', '2a'),  # an echo of the request first
+        ('fe fe 03 65 2a', None),  # no footer yet
+        ('fe fe 03 65 2a 00', None),  # wrong footer
+        ('fe fe 03 20 2a fa', None),  # the reply to another command
+        ('', None),
+    ],
+)
+def test_gripper_find_data(received, data):
+    expected = None if data is None else bytes.fromhex(data)
+    assert gripper_read.find_data(bytes.fromhex(received), 0x65) == expected
+
+
+@pytest.mark.parametrize(
+    'data, value', [('2a', 42), ('ff', 255), ('00 2a', 42), ('ff ff', -1), ('01 00 2a', 42)]
+)
+def test_gripper_decode(data, value):
+    assert gripper_read.decode(bytes.fromhex(data)) == value
+
+
+def test_gripper_decode_unknown_length():
+    assert gripper_read.decode(b'') is None
+    assert gripper_read.decode(bytes(4)) is None
+
+
+def test_gripper_samples_row():
+    s = gripper_read.Samples()
+    assert s.row('open') == '| open | 0 | 0 | - | - | - | - | - | - |'
+    s.add(b'\x2a', 9.0)
+    s.add(b'\x2b', 11.0)
+    s.add(None, 500.0)
+    assert s.row('open') == '| open | 2 | 1 | 42 | 42 | 43 | 9.0 | 11.0 | `2a` x1, `2b` x1 |'
+
+
+class FakeGripper:
+    """A port whose gripper moves at once, and ignores the commands whose index is in `drop`."""
+
+    def __init__(self, drop=()):
+        self.drop, self.value, self.commands, self.out = drop, 98, 0, b''
+
+    @property
+    def in_waiting(self):
+        return len(self.out)
+
+    def reset_input_buffer(self):
+        self.out = b''
+
+    def flush(self):
+        pass
+
+    def write(self, data):
+        if data[3] == gripper_read.SET_GRIPPER_STATE:
+            if self.commands not in self.drop:
+                self.value = 1 if data[4] else 98
+            self.commands += 1
+        else:
+            self.out = gripper_read.frame(gripper_read.GET_GRIPPER_VALUE, (self.value,))
+
+    def read(self, size):
+        out, self.out = self.out, b''
+        return out
+
+
+@pytest.mark.parametrize('drop, lost', [((), 0), ((0,), 1), ((1, 2, 5), 3)])
+def test_gripper_count_lost(drop, lost):
+    args = types.SimpleNamespace(speed=50, settle_s=0.0)
+    request = gripper_read.frame(gripper_read.GET_GRIPPER_VALUE)
+    assert gripper_read.count_lost(FakeGripper(drop), request, args, 0.0, 6) == (lost, 0)
 
 
 @pytest.mark.parametrize('p, expected', [(0.0, 1), (0.01, 1), (0.5, 50), (0.99, 99), (1.0, 100)])
