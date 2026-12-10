@@ -157,7 +157,10 @@ while [ "$$t" -lt 30 ]; do
 done
 [ -n "$$body" ] || { echo "the page does not answer on port $$WEB_PORT. See: make logs S=web" >&2; exit 1; }
 if printf '%s' "$$body" | grep -q '"connected": *true'; then state="sees the arm"; else state="not connected to the arm yet"; fi
-ip=$$(hostname -I 2>/dev/null | awk '{print $$1}')
+# The address of the interface the default route uses (the lab network: Wi-Fi on the Pi, not the cable to the
+# Jetson); `ip route get` only asks the routing table, nothing is sent. Else the first address of the host.
+ip=$$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($$i == "src") {print $$(i+1); exit}}')
+ip=$${ip:-$$(hostname -I 2>/dev/null | awk '{print $$1}')}
 echo "web page: http://$${ip:-localhost}:$$WEB_PORT   ($$state; make web-stop stops it)"
 endef
 export WEB_WAIT_SH
