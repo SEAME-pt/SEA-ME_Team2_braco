@@ -18,7 +18,7 @@ float64 approach_height_m          # pre-grasp / pre-place this far above the po
 # Result
 bool success                       # every stage ran and the tcp was within the node's tolerances at pick and place
 string failed_stage                # the stage that failed (one of the stages below); empty on success
-bool grasp_checked                 # the gripper said it holds the object. False on a success: it could not tell (no gripper value), the goal went on
+bool grasp_checked                 # the gripper said it holds the object. False on a success: it could not tell (Gazebo only), the goal went on
 float64 pick_position_error_m      # pick pose vs. the tcp measured from TF at the grasp; NaN if not reached
 float64 pick_orientation_error_rad # NaN if not reached or only the position was planned
 float64 place_position_error_m     # place pose vs. the tcp measured from TF at the release; NaN if not reached

@@ -214,7 +214,7 @@ transformed into the planning frame like a `/move_to_pose` goal. The stages, als
 | Stage | |
 |---|---|
 | `control` | Real arm: take the control once, for the whole sequence, and turn `arm_controller` on |
-| `open` | Open the gripper |
+| `open` | Open the gripper. Real arm: first read its value, and fail here, before anything moves, when there is none |
 | `pre_grasp` | `move_to_pose` to `approach_height_m` above the pick pose (+z of the planning frame) |
 | `approach_pick` | Straight line down to the pick pose: its error is the pick error of the result |
 | `close` | Close the gripper; stalling on the object counts as closed |
@@ -277,7 +277,12 @@ On the real arm it reads `/arm/get_gripper` once the gripper had `gripper_settle
 | up to `gripper_empty_value` (10) | Nothing between the fingers | fails at `grasp_check` |
 | in between | Held | goes on, `grasp_checked: true` |
 | `gripper_open_value` (90) and up | The gripper did not close: the arm can lose a gripper command | fails at `close`, `the gripper did not close` |
-| none after three reads | It cannot tell | goes on, `grasp_checked: false` (`placed: ..., grasp not checked`), with a WARN |
+| none after three reads | It cannot tell | fails at `close`, `no gripper value: ...` |
+
+The value is also read once before the goal moves anything: with none (an `arm_driver` without `/arm/get_gripper`, no
+reply from the arm) the goal fails at `open`. On 2026-12-10 a goal without that check went through the whole sequence on
+the real arm, next to an older `arm_driver`, without knowing whether it held anything. In Gazebo a gripper that gives
+no position lets the goal go on, with `grasp_checked: false`.
 
 `gripper_closed` of the object is not used there: the real gripper only opens or closes fully. An object so thin that
 the gripper closes to 10 or less reads as empty: lower `gripper_empty_value` for it.
