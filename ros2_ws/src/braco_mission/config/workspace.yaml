@@ -1,0 +1,54 @@
+# The named spots and objects of /pick_and_place: a goal asks for "pk1 to pl2 with the cube"
+# instead of coordinates. Read by the move_to_pose node at start (workspace.cpp): an unknown key,
+# a missing value or a spot out of `reach` stops the node there.
+#
+# Units: metres. Quaternions [x, y, z, w]. How the bench is set up and how the spots were
+# measured (date, hardware, spread): README.md, "The bench and the spots".
+
+frame: base_link
+
+# The tcp pointing down, the fingers closing along x: every spot below unless it has its own.
+orientation: [1.0, 0.0, 0.0, 0.0]
+
+# Where the arm can work, in `frame`. A spot, raised by the object's grasp height and with the
+# approach height above it, must be inside; MoveIt still decides whether it can plan there.
+reach:
+  min_radius_m: 0.10    # closer to joint 1's axis the arm folds on itself
+  max_radius_m: 0.28    # the myCobot 280's reach
+  min_z_m: -0.027       # table top (z -0.032 in base_link) + TABLE_MARGIN_MM (5 mm)
+  max_z_m: 0.25
+
+# The tcp over each mark, fingers closed, tool pointing down: the means of the README's table
+# (measured 2026-12-07 on the real arm). pk*: table A (+y), pl*: table B (-y).
+spots:
+  pk1: {x: 0.044, y: 0.247, z: -0.013}
+  pk2: {x: 0.233, y: 0.126, z: -0.016}
+  pl1: {x: 0.010, y: -0.232, z: -0.018}
+  pl2: {x: 0.189, y: -0.163, z: -0.017}
+
+# How to grasp each object.
+#   size_m                x, y, z of its box
+#   grasp_height_m        tcp this far above the spot at the grasp and at the release
+#   gripper_open/closed   fraction, 0 closed .. 1 fully open; closed is what is commanded, and the
+#                         gripper stalls on the object before it gets there
+#   max_velocity_scaling  a cap on the node's velocity scaling while it runs, in (0, 1]
+objects:
+  # The team's cube, 34 x 34 x 34 mm (measured 2026-12-09). The spots' tcp is 14 to 19 mm above
+  # the table: +10 mm puts it 24 to 29 mm up, the cube's upper half. Not lower: the open fingertips
+  # reach ~15 mm below the tcp and the table is in MoveIt's planning scene, so the line down stops
+  # short. Fits the open gripper; in Gazebo the close does not stall on it (2026-12-09).
+  cube:
+    size_m: [0.034, 0.034, 0.034]
+    grasp_height_m: 0.010
+    gripper_open: 1.0
+    gripper_closed: 0.0
+    max_velocity_scaling: 0.1
+  # The team's physical cube, 34 x 34 x 34 mm (measured 2026-12-09). The spot's tcp is 14 to 19 mm
+  # above the table: +10 mm puts it 24 to 29 mm up, the cube's upper half. Lower, MoveIt stops
+  # the line down (the open fingertips reach ~15 mm below the tcp).
+  cube:
+    size_m: [0.034, 0.034, 0.034]
+    grasp_height_m: 0.010
+    gripper_open: 1.0
+    gripper_closed: 0.0
+    max_velocity_scaling: 0.1

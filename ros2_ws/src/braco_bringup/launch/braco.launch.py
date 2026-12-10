@@ -93,9 +93,10 @@ def generate_launch_description():
             OnStateTransition(target_lifecycle_node=arm_driver, start_state=start_state,
                               goal_state=goal_state, entities=[LogInfo(msg=reason), stop]),
             condition=real)
-    # The real arm's URDF, with the braco_hardware plugin under ros2_control (ADR-0004)
+    # The real arm on the lab bench (braco_workcell, the model MoveIt plans with), with the
+    # braco_hardware plugin under ros2_control (ADR-0004). The tables are fixed links: TF only
     model = PathJoinSubstitution(
-        [FindPackageShare('braco_description'), 'urdf', 'braco.urdf.xacro'])
+        [FindPackageShare('braco_workcell'), 'urdf', 'workcell.urdf.xacro'])
     robot_description = ParameterValue(
         Command([FindExecutable(name='xacro'), ' ', model, ' real_arm:=true']), value_type=str)
     # Controller types and update_rate for ros2_control_node; arm_controller's joints for the

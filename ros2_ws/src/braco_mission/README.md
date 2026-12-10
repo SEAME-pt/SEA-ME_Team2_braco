@@ -2,7 +2,8 @@
 
 Mission layer of the braco arm: tasks such as pick-and-place and drawing with a pen, asking MoveIt 2 for motions.
 Its first node, `move_to_pose`, moves the tool centre point (`tcp`) to a Cartesian pose goal and in straight lines
-through waypoints, a first step toward drawing with a pen, and picks and places an object at poses given in the goal.
+through waypoints, a first step toward drawing with a pen, and picks and places an object, between spots named in
+`config/workspace.yaml` or at poses given in the goal.
 
 The mission never talks to the serial port: it plans and executes through MoveIt 2 (`braco_moveit_config`), so the
 same code runs in simulation and on the real arm (`real:=true`). On the real arm it also holds the control as `mission`
@@ -53,6 +54,8 @@ aborts with a message that starts with `STOP latched in arm_driver`.
 | `gripper_open_position` / `gripper_closed_position` | `0.15` / `-0.74` | sim: rad of the master joint. On an object the gripper stalls before closed, which counts as done |
 | `gripper_timeout_s` | `15.0` | longest wait for the gripper to answer and to move: the Gazebo gripper takes ~4 s to close on an object, ~9 s empty |
 | `gripper_settle_s` | `1.5` | real: wait after `/arm/set_gripper` answers, the gripper is still moving |
+| `gripper_held_margin_rad` | `0.05` | sim: a close that stops more than this short of the commanded opening holds an object ([grasp check](#the-grasp-check)) |
+| `workspace_file` | `""` | the spots and objects of pick-and-place goals by name ([goals by name](#goals-by-name)). Empty: none, goals by name are refused. A file that does not load stops the node. The launch file gives it the package's `config/workspace.yaml` (`workspace_file:=` another one) |
 
 The tolerances are a proposal: the team has not agreed on them yet.
 
@@ -203,9 +206,9 @@ for the team to agree on.
 
 ## Pick and place
 
-`/pick_and_place` picks an object at one pose and places it at another, on the same node and with the same
-tolerances. The poses are `PoseStamped`, transformed into the planning frame like a `/move_to_pose` goal. The stages,
-also the feedback:
+`/pick_and_place` picks an object at one place and puts it at another, on the same node and with the same
+tolerances. Each end is a spot named in the workspace file ([goals by name](#goals-by-name)) or a `PoseStamped`,
+transformed into the planning frame like a `/move_to_pose` goal. The stages, also the feedback:
 
 | Stage | |
 |---|---|
@@ -214,6 +217,7 @@ also the feedback:
 | `pre_grasp` | `move_to_pose` to `approach_height_m` above the pick pose (+z of the planning frame) |
 | `approach_pick` | Straight line down to the pick pose: its error is the pick error of the result |
 | `close` | Close the gripper; stalling on the object counts as closed |
+| `grasp_check` | Is the object between the fingers? Empty: the goal fails here ([grasp check](#the-grasp-check)) |
 | `retreat_pick` | Straight line up |
 | `pre_place` | `move_to_pose` above the place pose |
 | `approach_place` | Straight line down to the place pose: its error is the place error of the result |
@@ -230,6 +234,44 @@ real arm (`gripper` parameter).
 The web page's **Pick & place** view ([web/README.md](../../../web/README.md)) sends the same goal: the two points
 are chosen on a top view of the arm's reach, and the stages and the result are shown to everybody on the page.
 
+### Goals by name
+
+`config/workspace.yaml` names the spots and the objects, so a goal can say "the cube from `pk1` to `pl2`":
+
+```bash
+make run CMD='ros2 action send_goal --feedback /pick_and_place braco_interfaces/action/PickAndPlace \
+  "{pick_spot: pk1, place_spot: pl2, object: cube}"'
+```
+
+| In the file | |
+|---|---|
+| `frame` | The frame of the spots: `base_link` ([the bench and the spots](#the-bench-and-the-spots)) |
+| `orientation` | The `tcp` orientation of every spot without its own: pointing down, fingers closing along x |
+| `reach` | Where a spot may be: radius from joint 1's axis and z, in `frame`, with the object's grasp height and the approach height added |
+| `spots` | `pk1`, `pk2`, `pl1`, `pl2`: the `tcp` over each mark, the means of [the spots' table](#the-spots-measured-2026-12-07) |
+| `objects` | Per object: `size_m`, `grasp_height_m` (the `tcp` this far above the spot at the grasp and the release), `gripper_open` and `gripper_closed` (0 closed .. 1 open), `max_velocity_scaling` (a cap on `velocity_scaling` during the goal) |
+
+The only object is `cube`, the team's 34 x 34 x 34 mm cube, grasped 10 mm above the spot: the spots' `tcp` is 14 to
+19 mm above the table, so the grasp is 24 to 29 mm up, the cube's upper half. Not lower: the open fingertips reach
+about 15 mm below the `tcp` and the table is in MoveIt's planning scene.
+
+Each end takes a spot or a pose, not both. `object` is optional and also works with poses (its grasp height is added
+to spots only); empty, the gripper opens to 1 and closes to 0, without a speed cap. The node reads the file once, at start: an unknown key, a missing or wrong value, gripper
+openings not `0 <= closed < open <= 1` or a spot outside `reach` stops it. A goal is refused with `failed_stage:
+goal`, before anything moves, when it names an unknown spot or object (the message lists the known names), gives a
+spot and a pose for the same end, or names a spot whose grasp or approach is outside `reach`.
+
+### The grasp check
+
+After `close`, `grasp_check` asks the gripper whether it holds something. In Gazebo, `gripper_action_controller`
+answers where the gripper stopped: more than `gripper_held_margin_rad` short of the commanded opening is an object
+between the fingers (held), at it is nothing (the goal fails with `the gripper closed on nothing`). On 2026-12-09 in
+Gazebo, holding the 20 mm block the gripper stopped at about -0.09 rad, empty at -0.737 (closed is -0.74). The real
+arm cannot tell: `arm_driver` reads no gripper position, so the stage passes and the result has `grasp_checked:
+false` (`placed: ..., grasp not checked`).
+
+It looks only at the moment of the close: an object that slips out later is not seen (see the Gazebo demo below).
+
 ### Demo in Gazebo
 
 A 20 x 20 x 40 mm block (`braco_simulation`'s `models/pick_block`) is spawned at the pick pose, then one goal moves it
@@ -239,23 +281,49 @@ block ended upright 5 to 12 mm from the place pose (it slides a little between t
 ```bash
 make up SIM=1                                   # Gazebo + move_group, headless
 make shell                                      # then, in it: ros2 launch braco_mission move_to_pose.launch.py
-# The block at the pick pose: the robot's world frame is Gazebo's (0.090, 0.0875, 0.74), the block's centre 20 mm up
-make run CMD='GZ_PARTITION=braco-sim ros2 run ros_gz_sim create -world lab_bench -name pick_block -x 0.29 -y 0.0475 -z 0.76 \
+# The block at the pick pose: Gazebo's origin is the robot's world frame, the block's centre 20 mm up
+make run CMD='GZ_PARTITION=braco-sim ros2 run ros_gz_sim create -world lab_bench -name pick_block -x 0.20 -y -0.04 -z 0.02 \
   -file /ws/install/braco_simulation/share/braco_simulation/models/pick_block/model.sdf'
 make run CMD='ros2 action send_goal --feedback /pick_and_place braco_interfaces/action/PickAndPlace "{
   pick:  {header: {frame_id: world}, pose: {position: {x: 0.20, y: -0.04, z: 0.025}, orientation: {x: 1.0, w: 0.0}}},
   place: {header: {frame_id: world}, pose: {position: {x: 0.20, y: 0.08, z: 0.025}, orientation: {x: 1.0, w: 0.0}}}}"'
-make run CMD='GZ_PARTITION=braco-sim gz model -m pick_block -p'   # the block now: about (0.29, 0.1675, 0.76)
+make run CMD='GZ_PARTITION=braco-sim gz model -m pick_block -p'   # the block now: about (0.20, 0.08, 0.02)
 ```
 
 `make gaze-gui` shows it. What the poses need:
 
 - The orientation `{x: 1, w: 0}` points the `tcp` down; the fingers then close along x.
 - The `tcp` at 25 mm above the table, the block's middle. The open fingertips reach about 15 mm below the `tcp` and
-  the table is in MoveIt's planning scene, so a line lower than that stops short (`only 90% of the path planned`).
+  the table is in MoveIt's model, so a line lower than that stops short (`only 90% of the path planned`).
 - Both poses away from the gap between the two tables (robot y = -0.0875).
 - In Gazebo the gripper closes at about 0.1 rad/s and its controller ends a squeeze when the joint stops (stall), so
   `gripper_timeout_s` is 15 s and `stall_velocity_threshold` is 0.02 in `braco_description`'s `controllers.yaml`.
+
+#### Goals by name in Gazebo (2026-12-09)
+
+The refusals work: `pick_spot: pk9`, `object: block` (not in the file) and a spot with a pose for the same end are
+refused with `failed_stage: goal` and the joints do not move. Carrying does not work reliably:
+
+| Object, goal | Runs | What happened |
+|---|---|---|
+| 20 x 20 x 40 mm `pick_block`, names only `pk1`→`pl2`, `pl2`→`pk2`, `pk2`→`pl1` (then in the file as `block`, same grasp values as `cube`) | 4 | 2 carried, ended 2 and 5 mm from the place spot. 2 dropped it (mid-way, and on the way up) but still answered `success` with `grasp_checked: true` |
+| 34 x 34 x 34 mm cube (`pick_block`'s SDF with a 34 mm box and 30 g, not in the repo), `pk1`→`pl2`, `pk2`→`pl1` | 5 | 3 failed at `close` (`not done in 15 s`): the fingers push the cube 10 to 20 mm and never stall. 2 answered `success` with `grasp_checked: true` and the cube still on the pick spot: the fingers stalled on it almost open (+0.10 rad, open is +0.15) and slid off on the way up |
+
+Conditions: Gazebo with Bullet Featherstone (the `sim` container, `make up SIM=1`), the PC, the bench of
+[the bench and the spots](#the-bench-and-the-spots) (2 cube runs and the refusals on it; 3 cube runs and the 4 block runs with
+the arm 20 mm closer to the tables' rear edge, the spots unchanged in `base_link`), `velocity_scaling` 0.1. After the
+controller ends a close on a stall the fingers are pushed open while carrying (-0.093 to -0.036 rad), and the grasp
+check only looks at the close, so a later slip is not seen. The real cube is not affected by this: Gazebo's grip is a
+simulation problem, still open.
+
+```bash
+# The cube at pk1: Gazebo's (0.134, 0.3345) is base_link's (0.044, 0.247) plus the arm's place (0.090, 0.0875),
+# its centre 17 mm above the table (0.74 m)
+make run CMD='GZ_PARTITION=braco-sim ros2 run ros_gz_sim create -world lab_bench -name cube -x 0.134 -y 0.3345 \
+  -z 0.757 -file <a 34 mm cube SDF>'
+make run CMD='ros2 action send_goal --feedback /pick_and_place braco_interfaces/action/PickAndPlace \
+  "{pick_spot: pk1, place_spot: pl2, object: cube}"'
+```
 
 ## Run it on the real arm
 
@@ -299,9 +367,10 @@ Position only: send the orientation as all zeros. Checked in Gazebo (2026-11-10)
 
 ## The bench and the spots
 
-The arm works on a bench of two tables with a narrow gap. MoveIt has the two table tops in its planning scene
-([braco_moveit_config](../braco_moveit_config/README.md#run-on-the-real-arm)) and the Gazebo world has the same bench
-([braco_simulation](../braco_simulation/README.md#the-lab-bench)). The spots are marks on the table: a real object
+The arm works on a bench of two tables with a narrow gap. The two tables are part of the robot model,
+[`braco_workcell`](../braco_workcell/README.md), so MoveIt, Gazebo and the real arm's TF all have the same bench
+([braco_moveit_config](../braco_moveit_config/README.md#run-on-the-real-arm),
+[braco_simulation](../braco_simulation/README.md#the-lab-bench)). The spots are marks on the table: a real object
 put on a mark is where the arm expects it.
 
 Two frames:
@@ -335,19 +404,18 @@ plate under it (11 x 15 cm) by about 5 mm in x and 7.5 mm in y: the model ignore
    again.
 2. Measure the tables (size, thickness, height of the top), the gap, and the arm's place from the rear edge and the gap.
 3. Write the numbers where they live:
-   - tables: `models/lab_table/model.sdf` (size) and `worlds/lab_bench.sdf` (place), in `braco_simulation`;
-   - arm: `robot_x`, `robot_y`, `robot_z` and `robot_yaw` in `braco_simulation`'s `launch/gazebo.launch.py` and
-     `braco_moveit_config`'s `launch/real.launch.py` (a test keeps the two equal);
-   - spots: their marks in `worlds/lab_bench.sdf`, and the table below.
-4. `make test`. Then, with `move_group` running (`make moveit` on the real arm, the `sim` container in simulation),
-   ask for the planning scene:
+   - tables and the arm's place: the properties at the top of `braco_workcell`'s `urdf/workcell.urdf.xacro`, once
+     (MoveIt, Gazebo and the real arm read that file);
+   - spots: their marks in `braco_simulation`'s `worlds/lab_bench.sdf` (x and y in `base_link`), the table below, and
+     `config/workspace.yaml` (what goals use).
+4. `make test`. Then, with the system running (`make up` on the Jetson, the `sim` container in simulation), ask TF
+   where a table is:
 
    ```bash
-   make run CMD='ros2 service call /get_planning_scene moveit_msgs/srv/GetPlanningScene "{components: {components: 16}}"'
+   make run CMD='ros2 run tf2_ros tf2_echo world lab_table_left'   # the centre of its top board
    ```
 
-   It lists `lab_table_left` and `lab_table_right` with their sizes. Foxglove's 3D panel does not draw a planning
-   scene; RViz does (green boxes).
+   RViz shows `lab_table_left` and `lab_table_right` with the arm's model.
 
 ### The spots (measured 2026-12-07)
 
@@ -392,14 +460,16 @@ camera fitted with the fingers closed, the tool pointing down (tilted by up to a
 | `include/braco_mission/mission.hpp`, `src/mission.cpp` | The steps of a goal against `ArmBackend`, no ROS |
 | `include/braco_mission/cartesian.hpp`, `src/cartesian.cpp` | The steps of a straight-line goal against `CartesianBackend`, the request check and the line deviation, no ROS |
 | `include/braco_mission/pick_and_place.hpp`, `src/pick_and_place.cpp` | The stages of a pick-and-place goal on top of `move_to_pose` and `move_cartesian`, the control held for the whole sequence, no ROS |
+| `include/braco_mission/workspace.hpp`, `src/workspace.cpp` | Loads and checks `config/workspace.yaml` (yaml-cpp), the reach check and a spot's `tcp` target for an object, no ROS |
 | `include/braco_mission/control_guard.hpp` | Releases the control on every path of a goal (both actions) |
 | `include/braco_mission/move_to_pose_node.hpp`, `src/move_to_pose_node.cpp` | `MoveToPoseNode`: `CartesianBackend` with a `MotionGroup`, TF, `/arm/take_control` and the controller manager services, `/arm/stopped`; the three action servers. A library, so tests can run it in-process |
-| `include/braco_mission/gripper.hpp` | `GripperBackend`: open and close the gripper, no ROS, faked in tests |
+| `include/braco_mission/gripper.hpp` | `GripperBackend`: open and close the gripper to a fraction, and whether the close holds something, no ROS, faked in tests |
 | `include/braco_mission/ros_gripper.hpp`, `src/ros_gripper.cpp` | `ActionGripper` (`ParallelGripperCommand`, Gazebo) and `ServiceGripper` (`/arm/set_gripper`, real arm), chosen by `make_gripper` from the `gripper` parameter |
 | `include/braco_mission/motion_group.hpp` | `MotionGroup`: the MoveIt 2 calls of the node, faked in tests |
 | `include/braco_mission/moveit_motion_group.hpp`, `src/moveit_motion_group.cpp` | `MotionGroup` with MoveIt 2 (`MoveGroupInterface`, `computeCartesianPath`, TOTG) |
 | `src/move_to_pose.cpp` | `main()` only |
-| `launch/move_to_pose.launch.py` | The node with the MoveIt config of the Gazebo arm, or of the real arm with `real:=true` |
+| `launch/move_to_pose.launch.py` | The node with the MoveIt config of the Gazebo arm, or of the real arm with `real:=true`, and the workspace file |
+| `config/workspace.yaml` | The named spots and objects of pick-and-place goals |
 | `scripts/draw_line.py` | Draw one straight line and plot the executed `tcp` path |
 | `scripts/run_goal_set.py`, `config/goal_set.yaml` | Run the fixed goal set and report the pose error of every goal |
 
@@ -408,12 +478,17 @@ Tests (`colcon test --packages-select braco_mission`): `test/test_pose_math.cpp`
 `test/test_draw_line.py` (the script's path geometry, CSV and plot) and `test/test_run_goal_set.py` (the goal set
 check, the package's set, the summary). `test/test_pick_and_place.cpp` runs the sequence against a fake arm that
 moves where it was planned and a fake gripper: stage order, straight lines above each pose, the control held once, a
-failure at every stage, a pick or place outside the tolerance. No ROS graph, no MoveIt.
+failure at every stage, a pick or place outside the tolerance, the gripper openings and the grasp check. No ROS
+graph, no MoveIt. `test/test_workspace.cpp` loads workspace files: a good one, every refusal (unknown key, missing
+or wrong value, spot out of reach), the reach check, spot targets, and the package's `config/workspace.yaml` (every
+object reaches every spot).
 `test/test_move_to_pose_node.cpp` runs the node in-process with a fake `MotionGroup`: both actions, cancel, one goal
 at a time, TF frames and `/arm/take_control`, and `/pick_and_place` with a fake `gripper_action_controller`: every
-stage, default height, frames, cancel and STOP at a stage, the gripper failing. `MoveItMotionGroup` is checked in
+stage, default height, frames, cancel and STOP at a stage, the gripper failing, goals by spot and object name and
+their refusals before any motion. `MoveItMotionGroup` is checked in
 Gazebo.
 `test/test_ros_gripper.cpp` runs both grippers against a fake `gripper_action_controller` and a fake
-`/arm/set_gripper`: commanded positions, abort, reject, timeout and cancel, a refusal, no server.
+`/arm/set_gripper`: commanded positions, abort, reject, timeout and cancel, a refusal, no server, held or empty after
+a close.
 `test/test_launch.py` builds `move_to_pose.launch.py` without starting it: one node for the simulation, one for the
-real arm (`real:=true`: real-arm model, `use_control`), and the `gripper` each one gets.
+real arm (`real:=true`: real-arm model, `use_control`), the `gripper` and the `workspace_file` each one gets.

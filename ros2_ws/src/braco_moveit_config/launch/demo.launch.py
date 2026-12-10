@@ -15,7 +15,7 @@
 """
 MoveIt 2 demo of the braco arm: plan and execute in RViz, no Gazebo and no real arm.
 
-Starts the model (config/braco.urdf.xacro: braco_description + mock_components), ros2_control
+Starts the model (config/braco.urdf.xacro: braco_workcell + mock_components), ros2_control
 with the controllers of braco_description/config/controllers.yaml (joint_state_broadcaster,
 arm_controller), move_group with the config/ of this package, and RViz with the
 MotionPlanning panel. The mock hardware reports back the position it is commanded, so an

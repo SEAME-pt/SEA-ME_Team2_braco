@@ -40,8 +40,8 @@ is in sync**: who is online, who controls the arm, what each person did, and the
 - **Pick & place** sends one [`/pick_and_place`](../ros2_ws/src/braco_mission/README.md#pick-and-place) goal: braco_mission
   plans and moves the arm, the page only chooses the two points. The map shows where the `tcp` reaches with the tool
   pointing down at the chosen heights (`js/kinematics.js`: the URDF's joint chain, joint limits, the elbow at most
-  20° as braco_mission plans, the base kept clear); MoveIt still decides. It also draws the lab bench of the Gazebo
-  world (tables, the gap at y = -85 mm, nothing behind x = -70 mm) as warnings only. Coordinates are braco_mission's
+  20° as braco_mission plans, the base kept clear); MoveIt still decides. It also draws the lab bench as measured
+  (`braco_workcell`: tables, the gap from y = -92.5 to -82.5 mm, nothing behind x = -90 mm) as warnings only. Coordinates are braco_mission's
   `world` frame: the table surface under the arm, x forward, y to the left, in mm. The operator's points are
   mirrored live to everybody; the last ones are remembered in the browser. braco_mission must be running
   (`ros2 launch braco_mission move_to_pose.launch.py`, `real:=true` for the real arm), else *Run* stays disabled and

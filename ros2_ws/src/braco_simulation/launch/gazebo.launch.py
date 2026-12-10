@@ -15,24 +15,24 @@
 """
 The simulated braco arm: the model in Gazebo (gz sim), driven by ros2_control.
 
-Starts Gazebo with the lab bench (worlds/lab_bench.sdf), spawns the model on the table
-(gazebo:=true adds gz_ros2_control and the wrist camera), bridges /clock and the camera
+Starts Gazebo with the lab bench world (worlds/lab_bench.sdf: floor, light, physics, spots),
+spawns braco_workcell's model, the arm and the bench's tables (gazebo:=true adds gz_ros2_control
+and the wrist camera), bridges /clock and the camera
 (/camera/image_raw, /camera/image_raw/compressed, /camera/camera_info) and starts the
 controllers of config/controllers.yaml (the same set planned for the real arm):
 joint_state_broadcaster, then arm_controller, once the model is in, then
 gripper_action_controller (simulation only: the model is built with gripper_actuated:=true, the
 real arm keeps its fingers fixed).
 
-The model's `world` frame is the table surface, so its spawn pose is where the arm stands in the
-scene: robot_x and robot_y on the table, robot_z its height, robot_yaw about z (0: the arm's front
-along the gap, towards the table top). TF and MoveIt keep working in the model's frames.
+The model's `world` frame is the table surface under the arm, and the world file has its origin
+there too, so the model spawns at (0, 0, 0). Where the arm stands on the bench lives only in
+braco_workcell's workcell.urdf.xacro, which MoveIt and the real arm read as well.
 
 braco_bringup's braco.launch.py sim:=true (the `sim` container) includes this file; it also
 runs on its own in the dev container. It refuses to start when a /controller_manager already
 runs on the ROS domain (the `sim` container is up: `make down`, or use that one):
   ros2 launch braco_simulation gazebo.launch.py              # Gazebo window
   ros2 launch braco_simulation gazebo.launch.py gui:=false   # server only (headless)
-  ros2 launch braco_simulation gazebo.launch.py robot_x:=0.2 robot_yaw:=0.5
 
 Close and open the gripper (radians of its master joint: -0.74 closed .. 0.15 open):
   ros2 action send_goal /gripper_action_controller/gripper_cmd \
@@ -94,10 +94,11 @@ def controller_manager_running():
 def generate_launch_description():
     gui = LaunchConfiguration('gui')
 
-    # The robot model and the controllers: braco_description
-    share = FindPackageShare('braco_description')
-    model = PathJoinSubstitution([share, 'urdf', 'braco.urdf.xacro'])
-    controllers = PathJoinSubstitution([share, 'config', 'controllers.yaml'])
+    # The model: the arm on the lab bench (braco_workcell). The controllers: braco_description
+    model = PathJoinSubstitution([FindPackageShare('braco_workcell'), 'urdf',
+                                  'workcell.urdf.xacro'])
+    controllers = PathJoinSubstitution([FindPackageShare('braco_description'), 'config',
+                                        'controllers.yaml'])
     robot_description = ParameterValue(
         Command([FindExecutable(name='xacro'), ' ', model,
                  ' gazebo:=true gripper_actuated:=true']),
@@ -106,20 +107,15 @@ def generate_launch_description():
     gui_config = PathJoinSubstitution(
         [FindPackageShare('braco_simulation'), 'config', 'gazebo_gui.config'])
 
-    # gz resolves package://braco_description/... by looking for a braco_description
-    # folder on GZ_SIM_RESOURCE_PATH: add the share/ folder that contains it, and models/ for
-    # the world's model://lab_table.
+    # gz resolves package://braco_description/... (the meshes) by looking for a
+    # braco_description folder on GZ_SIM_RESOURCE_PATH: add the share/ folder that contains it.
     share_parent = os.path.dirname(get_package_share_directory('braco_description'))
-    sim_dir = get_package_share_directory('braco_simulation')
-    models = os.path.join(sim_dir, 'models')
-    world = os.path.join(sim_dir, 'worlds', 'lab_bench.sdf')
+    world = os.path.join(get_package_share_directory('braco_simulation'), 'worlds',
+                         'lab_bench.sdf')
 
+    # At the world's origin: both are the table surface under the arm
     spawn = Node(package='ros_gz_sim', executable='create', output='screen',
-                 arguments=['-topic', 'robot_description', '-name', 'braco',
-                            '-x', LaunchConfiguration('robot_x'),
-                            '-y', LaunchConfiguration('robot_y'),
-                            '-z', LaunchConfiguration('robot_z'),
-                            '-Y', LaunchConfiguration('robot_yaw')])
+                 arguments=['-topic', 'robot_description', '-name', 'braco'])
     joint_state_broadcaster = Node(
         package='controller_manager', executable='spawner',
         arguments=['joint_state_broadcaster', '--param-file', controllers])
@@ -134,19 +130,11 @@ def generate_launch_description():
         DeclareLaunchArgument('gui', default_value='true',
                               description='true: Gazebo window; false: server only'),
         DeclareLaunchArgument('world', default_value=world,
-                              description='world file, e.g. empty.sdf (then set robot_z:=0)'),
-        DeclareLaunchArgument('robot_x', default_value='0.090',
-                              description='arm position along x in the world, metres'),
-        DeclareLaunchArgument('robot_y', default_value='0.0875',
-                              description='arm position along y in the world, metres'),
-        DeclareLaunchArgument('robot_z', default_value='0.74',
-                              description='height of the surface the arm stands on, metres'),
-        DeclareLaunchArgument('robot_yaw', default_value='0.0',
-                              description='arm rotation about z in the world, radians'),
+                              description='world file, e.g. empty.sdf (the tables come with '
+                                          'the model)'),
     ]
     simulation = [
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', share_parent),
-        AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', models),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(PathJoinSubstitution(
                 [FindPackageShare('ros_gz_sim'), 'launch', 'gz_sim.launch.py'])),

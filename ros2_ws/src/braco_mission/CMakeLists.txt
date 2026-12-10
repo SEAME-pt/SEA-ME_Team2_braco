@@ -23,11 +23,14 @@ find_package(lifecycle_msgs REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(yaml-cpp REQUIRED)
 
-# The steps of a goal, no ROS (mission.cpp, cartesian.cpp, pick_and_place.cpp): the node and
-# the tests link it
-add_library(braco_mission_core STATIC src/mission.cpp src/cartesian.cpp src/pick_and_place.cpp)
+# The steps of a goal and the workspace file, no ROS (mission.cpp, cartesian.cpp,
+# pick_and_place.cpp, workspace.cpp): the node and the tests link it
+add_library(braco_mission_core STATIC
+  src/mission.cpp src/cartesian.cpp src/pick_and_place.cpp src/workspace.cpp)
 target_include_directories(braco_mission_core PUBLIC include)
+target_link_libraries(braco_mission_core PUBLIC yaml-cpp::yaml-cpp)
 
 # The node in a library, so the tests can run it in-process; the program only holds main()
 add_library(braco_mission_node STATIC
@@ -68,6 +71,11 @@ if(BUILD_TESTING)
   target_link_libraries(test_cartesian braco_mission_core)
   ament_add_gtest(test_pick_and_place test/test_pick_and_place.cpp)
   target_link_libraries(test_pick_and_place braco_mission_core)
+  ament_add_gtest(test_workspace test/test_workspace.cpp)
+  target_link_libraries(test_workspace braco_mission_core)
+  # The package's own config/workspace.yaml must load: a bad edit fails make test, not a demo
+  target_compile_definitions(test_workspace PRIVATE
+    WORKSPACE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/config/workspace.yaml")
 
   # The node with a fake MotionGroup, TF and /arm/take_control in-process; its own ROS graph
   find_package(ament_cmake_ros REQUIRED)

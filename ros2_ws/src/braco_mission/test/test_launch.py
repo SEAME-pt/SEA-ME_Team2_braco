@@ -19,8 +19,9 @@ It builds one move_to_pose node for the simulation and one for the real arm (rea
 
 The file is loaded from the source tree (the installed copy is not measured by coverage) and
 its generate_launch_description() called: MoveItConfigsBuilder runs xacro and reads the share
-dirs of braco_description and braco_moveit_config. The Node keeps its parameters only in a
-private, normalized form: the module's Node is wrapped to record the arguments it is given.
+dirs of braco_workcell, braco_description and braco_moveit_config. The Node keeps its
+parameters only in a private, normalized form: the module's Node is wrapped to record the
+arguments it is given.
 """
 
 import importlib.util
@@ -62,12 +63,16 @@ def all_parameters(kwargs):
 
 
 def test_arguments(launch):
-    """Declare real (simulation by default), the velocity scaling and the tolerances."""
+    """Declare real (simulation by default), the velocity scaling, tolerances and workspace."""
     ld, _ = launch
     args = {a.name: perform_substitutions(LaunchContext(), a.default_value)
             for a in ld.entities if isinstance(a, DeclareLaunchArgument)}
+    workspace = Path(args.pop('workspace_file'))
     assert args == {'real': 'false', 'velocity_scaling': '0.1', 'position_tolerance_m': '0.005',
                     'orientation_tolerance_deg': '2.0', 'gripper': ''}
+    # The package's own file, installed with it
+    assert workspace.parts[-3:] == ('braco_mission', 'config', 'workspace.yaml')
+    assert workspace.is_file()
 
 
 def test_two_move_to_pose_nodes(launch):
@@ -125,6 +130,15 @@ def test_real_arm_parameters(launch):
     own = own_parameters(real)
     assert own['use_sim_time'] is False
     assert own['use_control'] is True
+
+
+def test_both_nodes_get_the_workspace_file(launch):
+    """The workspace_file argument goes to both nodes as it is."""
+    _, (sim, real) = launch
+    context = LaunchContext()
+    context.launch_configurations['workspace_file'] = '/tmp/bench.yaml'
+    for node in (sim, real):
+        assert own_parameters(node)['workspace_file'].perform(context) == '/tmp/bench.yaml'
 
 
 def gripper_of(kwargs, argument):

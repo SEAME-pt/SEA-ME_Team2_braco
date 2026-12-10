@@ -12,15 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The two GripperBackends of the mission node (issue #148), chosen by its `gripper` parameter:
+// The two GripperBackends of the mission node, chosen by its `gripper` parameter:
 //
 //   sim   ActionGripper: /gripper_action_controller/gripper_cmd
-//         (control_msgs/action/ParallelGripperCommand), the Gazebo arm. A goal ends when the
-//         master joint reaches the command, or stalls on an object (allow_stalling in
-//         controllers.yaml): both are a success.
-//   real  ServiceGripper: /arm/set_gripper (std_srvs/SetBool, true = close) on arm_driver. It
-//         answers once the command is on the serial line, so the gripper still moves: wait
-//         `settle_s` after it. Refused while a STOP is latched or in rest mode (ADR-0005).
+//         (control_msgs/action/ParallelGripperCommand), the Gazebo arm. A fraction is a position
+//         of the master joint between `closed_position` (0) and `open_position` (1). A goal ends
+//         when the joint reaches the command, or stalls on an object (allow_stalling in
+//         controllers.yaml): both are a success. After a close, where the joint stopped tells
+//         the grasp: more than `held_margin_rad` short of the command is Held, otherwise Empty.
+//   real  ServiceGripper: /arm/set_gripper (std_srvs/SetBool, true = close) on arm_driver: open
+//         or closed only, so the fraction is not used, and the grasp is Unknown (arm_driver reads
+//         no gripper value). It answers once the command is on the serial line, so the gripper
+//         still moves: wait `settle_s` after it. Refused while a STOP is latched or in rest mode
+//         (ADR-0005).
 //
 // Called from a goal's thread while an executor spins the node (the futures are answered
 // there), like the node's other service calls.
@@ -48,8 +52,10 @@ struct GripperConfig
   std::string joint = "gripper_controller";   // sim: the master joint (controllers.yaml)
   double open_position = 0.15;              // sim: rad of the master joint, fully open
   double closed_position = -0.74;           // sim: fully closed; on an object it stalls before
+  // sim: the joint stopped more than this short of a close command: an object holds it open
+  double held_margin_rad = 0.05;
   // Longest wait for an answer and for the motion. The Gazebo gripper moves at ~0.1 rad/s: a
-  // close on an object takes ~4 s, an empty one (0.89 rad) ~9 s (#148)
+  // close on an object takes ~4 s, an empty one (0.89 rad) ~9 s
   double timeout_s = 15.0;
   double settle_s = 1.5;                    // real: the gripper moves after set_gripper answers
 };
@@ -60,11 +66,17 @@ public:
   using Command = control_msgs::action::ParallelGripperCommand;
   ActionGripper(rclcpp::Node & node, const GripperConfig & config);
 
-  bool open(std::string & message) override;
-  bool close(std::string & message) override;
+  bool open(double fraction, std::string & message) override;
+  bool close(double fraction, Grasp & grasp, std::string & message) override;
+
+  // The master joint position of `fraction`
+  double position(double fraction) const;
 
 private:
-  bool command(double position, const std::string & what, std::string & message);
+  // Send `position`, wait for the result; `stopped_at` gets where the joint ended (NaN if the
+  // controller did not say)
+  bool command(
+    double position, const std::string & what, double & stopped_at, std::string & message);
 
   GripperConfig config_;
   rclcpp_action::Client<Command>::SharedPtr client_;
@@ -76,8 +88,8 @@ public:
   using SetBool = std_srvs::srv::SetBool;
   ServiceGripper(rclcpp::Node & node, const GripperConfig & config);
 
-  bool open(std::string & message) override;
-  bool close(std::string & message) override;
+  bool open(double fraction, std::string & message) override;
+  bool close(double fraction, Grasp & grasp, std::string & message) override;
 
 private:
   bool set(bool closed, const std::string & what, std::string & message);

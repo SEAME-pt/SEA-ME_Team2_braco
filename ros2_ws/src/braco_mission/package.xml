@@ -26,6 +26,7 @@
   <depend>std_srvs</depend>
   <!-- /arm/stopped: a STOP latched in arm_driver ends the goal (#148) -->
   <depend>std_msgs</depend>
+  <depend>yaml-cpp</depend>
 
   <!-- move_to_pose.launch.py: the MoveIt config of the Gazebo arm -->
   <exec_depend>ament_index_python</exec_depend>
@@ -33,7 +34,7 @@
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>moveit_configs_utils</exec_depend>
   <exec_depend>braco_moveit_config</exec_depend>
-  <exec_depend>braco_description</exec_depend>
+  <exec_depend>braco_workcell</exec_depend>
   <!-- scripts/draw_line.py and scripts/run_goal_set.py (python3-yaml) -->
   <exec_depend>rclpy</exec_depend>
   <exec_depend>tf2_ros_py</exec_depend>
