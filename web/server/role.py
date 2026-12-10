@@ -1,4 +1,4 @@
-"""Which machine is this: the PC (workstation), the Jetson (in the arm's base) or the Pi (next to it)?
+"""Which machine is this: the PC, the Jetson (in the arm's base) or the Pi (next to it)?
 
 Same answer as the root Makefile gives, so the page and the containers agree:
 SEAME_ROLE (set inside the containers), then COMPOSE_PROFILES (environment or
