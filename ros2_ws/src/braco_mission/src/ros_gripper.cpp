@@ -20,6 +20,7 @@
 #include <cmath>
 #include <future>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -31,6 +32,12 @@ namespace braco_mission
 
 namespace
 {
+
+// arm_driver tries a read once, for 30 ms, and a lost reply is normal: ask again. Its answer
+// takes milliseconds; the wait is for the network between the PC and the Jetson.
+constexpr int READ_ATTEMPTS = 3;
+constexpr auto READ_TIMEOUT = 1s;
+constexpr auto READ_PAUSE = 100ms;
 
 std::chrono::duration<double> seconds(double s)
 {
@@ -122,8 +129,15 @@ bool ActionGripper::command(
 // ---- ServiceGripper --------------------------------------------------------------------
 
 ServiceGripper::ServiceGripper(rclcpp::Node & node, const GripperConfig & config)
-: config_(config), client_(node.create_client<SetBool>(config.service))
+: config_(config), logger_(node.get_logger()),
+  client_(node.create_client<SetBool>(config.service)),
+  read_client_(node.create_client<GetGripper>(config.read_service))
 {
+  if (!(config.empty_value >= 0 && config.empty_value < config.open_value &&
+    config.open_value <= 100))
+  {
+    throw std::invalid_argument("gripper values must be 0 <= empty < open <= 100");
+  }
 }
 
 bool ServiceGripper::open(double, std::string & message)
@@ -134,8 +148,39 @@ bool ServiceGripper::open(double, std::string & message)
 bool ServiceGripper::close(double, Grasp & grasp, std::string & message)
 {
   if (!set(true, "close gripper", message)) {return false;}
-  grasp = Grasp::Unknown;   // arm_driver reads no gripper value
+  const std::optional<int> value = read();
+  if (!value) {
+    grasp = Grasp::Unknown;
+    return true;
+  }
+  if (*value >= config_.open_value) {
+    // Not Held: the fingers never moved, and the arm would carry on without the object
+    message = "close gripper: the gripper did not close (value " + std::to_string(*value) + ")";
+    return false;
+  }
+  grasp = *value > config_.empty_value ? Grasp::Held : Grasp::Empty;
   return true;
+}
+
+std::optional<int> ServiceGripper::read()
+{
+  std::string why = config_.read_service + " is not available";
+  if (read_client_->wait_for_service(2s)) {
+    for (int attempt = 0; attempt < READ_ATTEMPTS; ++attempt) {
+      if (attempt > 0) {std::this_thread::sleep_for(READ_PAUSE);}
+      auto future = read_client_->async_send_request(std::make_shared<GetGripper::Request>());
+      if (future.wait_for(READ_TIMEOUT) != std::future_status::ready) {
+        read_client_->remove_pending_request(future);
+        why = "arm_driver did not answer";
+        continue;
+      }
+      const auto response = future.get();
+      if (response->success) {return response->value;}
+      why = response->message;
+    }
+  }
+  RCLCPP_WARN(logger_, "grasp not checked: %s", why.c_str());
+  return std::nullopt;
 }
 
 bool ServiceGripper::set(bool closed, const std::string & what, std::string & message)

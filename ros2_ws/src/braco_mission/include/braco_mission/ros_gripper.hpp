@@ -21,10 +21,12 @@
 //         controllers.yaml): both are a success. After a close, where the joint stopped tells
 //         the grasp: more than `held_margin_rad` short of the command is Held, otherwise Empty.
 //   real  ServiceGripper: /arm/set_gripper (std_srvs/SetBool, true = close) on arm_driver: open
-//         or closed only, so the fraction is not used, and the grasp is Unknown (arm_driver reads
-//         no gripper value). It answers once the command is on the serial line, so the gripper
-//         still moves: wait `settle_s` after it. Refused while a STOP is latched or in rest mode
-//         (ADR-0005).
+//         or closed only, so the fraction is not used. It answers once the command is on the
+//         serial line, so the gripper still moves: wait `settle_s` after it. Refused while a STOP
+//         is latched or in rest mode (ADR-0005). After a close, /arm/get_gripper
+//         (braco_interfaces/GetGripper, 0 closed .. 100 open) tells the grasp: up to `empty_value`
+//         is Empty, from `open_value` up the gripper did not close (the arm can lose a gripper
+//         command) and the close fails, in between is Held. No value: Unknown.
 //
 // Called from a goal's thread while an executor spins the node (the futures are answered
 // there), like the node's other service calls.
@@ -33,8 +35,10 @@
 #define BRACO_MISSION__ROS_GRIPPER_HPP_
 
 #include <memory>
+#include <optional>
 #include <string>
 
+#include "braco_interfaces/srv/get_gripper.hpp"
 #include "braco_mission/gripper.hpp"
 #include "control_msgs/action/parallel_gripper_command.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -49,6 +53,7 @@ struct GripperConfig
   std::string kind = "sim";                 // sim: gripper_action_controller; real: arm_driver
   std::string action = "/gripper_action_controller/gripper_cmd";   // sim
   std::string service = "/arm/set_gripper";                        // real
+  std::string read_service = "/arm/get_gripper";                   // real
   std::string joint = "gripper_controller";   // sim: the master joint (controllers.yaml)
   double open_position = 0.15;              // sim: rad of the master joint, fully open
   double closed_position = -0.74;           // sim: fully closed; on an object it stalls before
@@ -58,6 +63,10 @@ struct GripperConfig
   // close on an object takes ~4 s, an empty one (0.89 rad) ~9 s
   double timeout_s = 15.0;
   double settle_s = 1.5;                    // real: the gripper moves after set_gripper answers
+  // real, 0 closed .. 100 open, after a close. On the arm (2026-12-10): 1 empty, 56 to 64 on the
+  // 34 mm cube, 97 to 98 open
+  int empty_value = 10;                     // up to this: nothing between the fingers
+  int open_value = 90;                      // from this up: it did not close
 };
 
 class ActionGripper : public GripperBackend
@@ -86,6 +95,8 @@ class ServiceGripper : public GripperBackend
 {
 public:
   using SetBool = std_srvs::srv::SetBool;
+  using GetGripper = braco_interfaces::srv::GetGripper;
+  // Throws std::invalid_argument unless 0 <= empty_value < open_value <= 100
   ServiceGripper(rclcpp::Node & node, const GripperConfig & config);
 
   bool open(double fraction, std::string & message) override;
@@ -93,9 +104,13 @@ public:
 
 private:
   bool set(bool closed, const std::string & what, std::string & message);
+  // How open the gripper is; nullopt, with a warning, when arm_driver gives no value
+  std::optional<int> read();
 
   GripperConfig config_;
+  rclcpp::Logger logger_;
   rclcpp::Client<SetBool>::SharedPtr client_;
+  rclcpp::Client<GetGripper>::SharedPtr read_client_;
 };
 
 // The gripper `config.kind` names; throws std::invalid_argument for any other kind.

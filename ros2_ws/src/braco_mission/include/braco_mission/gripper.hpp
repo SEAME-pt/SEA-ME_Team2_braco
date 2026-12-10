@@ -16,9 +16,9 @@
 // fake (no ROS), like ArmBackend for the arm. Two implementations, chosen by a launch argument:
 //   Gazebo:   gripper_action_controller, control_msgs/action/ParallelGripperCommand; it says
 //             where the fingers stopped, so it tells a held object from an empty close
-//   real arm: /arm/set_gripper (std_srvs/SetBool) on arm_driver, open or closed only, and it
-//             reads nothing back: the grasp is Unknown. Refused while a STOP is latched or when
-//             the mission does not own the control (ADR-0004, ADR-0005)
+//   real arm: /arm/set_gripper (std_srvs/SetBool) on arm_driver, open or closed only, then
+//             /arm/get_gripper to read how open the fingers stayed. Closing is refused while a
+//             STOP is latched or in rest mode (ADR-0005)
 //
 // Openings are fractions, 0 closed .. 1 fully open (the objects of the workspace file): each
 // gripper maps them to its own units.
@@ -36,7 +36,7 @@ enum class Grasp
 {
   Held,      // it stopped short of the commanded opening: something is between the fingers
   Empty,     // it got to the commanded opening: nothing is between the fingers
-  Unknown,   // it cannot tell (the real arm)
+  Unknown,   // it cannot tell: the gripper gave no position
 };
 
 class GripperBackend
