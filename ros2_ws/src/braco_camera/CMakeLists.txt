@@ -5,6 +5,8 @@ find_package(ament_cmake REQUIRED)
 
 # A Python node, installed like a program: ros2 run braco_camera camera
 install(PROGRAMS scripts/camera.py DESTINATION lib/${PROJECT_NAME} RENAME camera)
+# Data only: rviz2 is not a dependency, so the Jetson image does not get it
+install(DIRECTORY rviz DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
@@ -12,6 +14,7 @@ if(BUILD_TESTING)
 
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(test_camera test/test_camera.py)
+  ament_add_pytest_test(test_rviz test/test_rviz.py)
 endif()
 
 ament_package()
