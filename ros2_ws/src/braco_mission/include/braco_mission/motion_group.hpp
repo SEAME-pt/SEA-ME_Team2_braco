@@ -59,6 +59,9 @@ public:
   // Execute the last plan of either kind.
   virtual bool execute() = 0;
   virtual void stop() = 0;
+  // Plans from now on run at no more than `cap` velocity scaling: the lower of `cap` and
+  // MotionConfig::velocity_scaling (an object of pick and place). 1: back to the config's.
+  virtual void set_velocity_cap(double cap) = 0;
 };
 
 }  // namespace braco_mission
