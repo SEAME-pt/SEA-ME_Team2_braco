@@ -356,6 +356,26 @@ make run CMD='ROS_DOMAIN_ID=22 ros2 launch braco_mission move_to_pose.launch.py 
 
 Goals as below, with `ROS_DOMAIN_ID=22`. Start with a small move near `park`.
 
+### Pick and place on the real arm (2026-12-10)
+
+Real arm (myCobot 280 Jetson Nano, gripper and camera fitted) on the lab bench, `move_group` and this node on a PC over
+Wi-Fi, `velocity_scaling` 0.1, the team's 34 mm cube, `approach_height_m` 0.05 (0.04 in the air). Tolerances widened to
+20 mm and 5° (`position_tolerance_m:=0.02 orientation_tolerance_deg:=5.0`). In order:
+
+| Pick | Place | Result | Gripper after the close | Pick error | Place error |
+|---|---|---|---|---|---|
+| In the air over table A, nothing there | - | failed at `grasp_check`, nothing moved after it | 1 | 6.4 mm | - |
+| `pk1`, no cube | - | failed at `grasp_check`, nothing moved after it | 1 | 9.7 mm | - |
+| `pk1`, cube | `pl2` | `success`, `grasp_checked: true`, cube carried firmly | not recorded | 8.0 mm | 10.0 mm |
+| `pk1`, cube | `pl2` | `success`, `grasp_checked: true`, cube carried firmly | 61, then 59 until the release | 10.2 mm | 9.5 mm |
+
+- With the default 5 mm tolerance each of these goals would have failed before the close, at `approach_pick` at the
+  latest.
+- A STOP while the arm moves was not tried in these runs.
+- **Joint 4 heats up while the arm waits with the motors on.** At zero the gripper hangs to the side of joint 4: it went
+  from 56 to 64 °C in about 3.5 min (`temperature_monitor` parks the arm at 65 °C). Stopped above `pl2` it got to 60 °C.
+  With joint 4 at +40° and the others at 0 it cooled, from 61 to 43 °C in 2 min. Park the arm between runs, or wait there.
+
 ## Run it on the Gazebo arm
 
 ```bash
