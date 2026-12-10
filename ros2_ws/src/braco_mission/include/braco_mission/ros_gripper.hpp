@@ -26,7 +26,8 @@
 //         is latched or in rest mode (ADR-0005). After a close, /arm/get_gripper
 //         (braco_interfaces/GetGripper, 0 closed .. 100 open) tells the grasp: up to `empty_value`
 //         is Empty, from `open_value` up the gripper did not close (the arm can lose a gripper
-//         command) and the close fails, in between is Held. No value: Unknown.
+//         command) and the close fails, in between is Held. No value fails too, before the goal
+//         moves anything (ready) or at the close: the real arm does not go on without knowing.
 //
 // Called from a goal's thread while an executor spins the node (the futures are answered
 // there), like the node's other service calls.
@@ -99,16 +100,16 @@ public:
   // Throws std::invalid_argument unless 0 <= empty_value < open_value <= 100
   ServiceGripper(rclcpp::Node & node, const GripperConfig & config);
 
+  bool ready(std::string & message) override;   // arm_driver gives a gripper value
   bool open(double fraction, std::string & message) override;
   bool close(double fraction, Grasp & grasp, std::string & message) override;
 
 private:
   bool set(bool closed, const std::string & what, std::string & message);
-  // How open the gripper is; nullopt, with a warning, when arm_driver gives no value
-  std::optional<int> read();
+  // How open the gripper is; nullopt when arm_driver gives no value, `message` says why
+  std::optional<int> read(std::string & message);
 
   GripperConfig config_;
-  rclcpp::Logger logger_;
   rclcpp::Client<SetBool>::SharedPtr client_;
   rclcpp::Client<GetGripper>::SharedPtr read_client_;
 };

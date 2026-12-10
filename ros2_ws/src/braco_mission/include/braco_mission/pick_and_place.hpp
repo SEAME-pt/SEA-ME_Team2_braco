@@ -19,12 +19,14 @@
 //                   <= 1, is refused before anything else
 //   control         with `use_control` (the real arm): take the control as "mission" once and
 //                   hold it for the whole sequence, arm_controller active (ADR-0004)
-//   open            open the gripper to `gripper_open`
+//   open            open the gripper to `gripper_open`. Fails before that when the gripper is not
+//                   ready: the real one gives no value, so the grasp could not be checked
 //   pre_grasp       move_to_pose `approach_height_m` above the pick pose (+z of the planning frame)
 //   approach_pick   straight line down to the pick pose: its pose error is the pick error
 //   close           close the gripper toward `gripper_closed`, on the object
 //   grasp_check     the gripper got to `gripper_closed`: it holds nothing, the goal fails here.
-//                   A gripper that cannot tell (no position read) goes on, `grasp_checked` false
+//                   A gripper that cannot tell (Gazebo, no joint state) goes on, with
+//                   `grasp_checked` false
 //   retreat_pick    straight line up, back above the pick pose
 //   pre_place       move_to_pose above the place pose
 //   approach_place  straight line down to the place pose: its pose error is the place error

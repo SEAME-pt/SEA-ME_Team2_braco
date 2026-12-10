@@ -129,7 +129,7 @@ bool ActionGripper::command(
 // ---- ServiceGripper --------------------------------------------------------------------
 
 ServiceGripper::ServiceGripper(rclcpp::Node & node, const GripperConfig & config)
-: config_(config), logger_(node.get_logger()),
+: config_(config),
   client_(node.create_client<SetBool>(config.service)),
   read_client_(node.create_client<GetGripper>(config.read_service))
 {
@@ -140,6 +140,11 @@ ServiceGripper::ServiceGripper(rclcpp::Node & node, const GripperConfig & config
   }
 }
 
+bool ServiceGripper::ready(std::string & message)
+{
+  return read(message).has_value();
+}
+
 bool ServiceGripper::open(double, std::string & message)
 {
   return set(false, "open gripper", message);
@@ -148,10 +153,12 @@ bool ServiceGripper::open(double, std::string & message)
 bool ServiceGripper::close(double, Grasp & grasp, std::string & message)
 {
   if (!set(true, "close gripper", message)) {return false;}
-  const std::optional<int> value = read();
+  std::string why;
+  const std::optional<int> value = read(why);
   if (!value) {
-    grasp = Grasp::Unknown;
-    return true;
+    // Not Unknown: the arm would carry on, over the table, without knowing what it holds
+    message = "close gripper: " + why;
+    return false;
   }
   if (*value >= config_.open_value) {
     // Not Held: the fingers never moved, and the arm would carry on without the object
@@ -162,7 +169,7 @@ bool ServiceGripper::close(double, Grasp & grasp, std::string & message)
   return true;
 }
 
-std::optional<int> ServiceGripper::read()
+std::optional<int> ServiceGripper::read(std::string & message)
 {
   std::string why = config_.read_service + " is not available";
   if (read_client_->wait_for_service(2s)) {
@@ -179,7 +186,7 @@ std::optional<int> ServiceGripper::read()
       why = response->message;
     }
   }
-  RCLCPP_WARN(logger_, "grasp not checked: %s", why.c_str());
+  message = "no gripper value: " + why;
   return std::nullopt;
 }
 

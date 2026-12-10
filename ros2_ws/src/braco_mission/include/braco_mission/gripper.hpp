@@ -44,6 +44,13 @@ class GripperBackend
 public:
   virtual ~GripperBackend() = default;
 
+  // Whether a close will be able to tell the grasp; asked before a goal moves anything. False:
+  // `message` says why, and the goal does not start.
+  virtual bool ready(std::string & message)
+  {
+    (void)message;
+    return true;
+  }
   // Open to `fraction` and wait until it is there. False: `message` says why.
   virtual bool open(double fraction, std::string & message) = 0;
   // Close toward `fraction` and wait until it stops: on an object it stalls before getting
