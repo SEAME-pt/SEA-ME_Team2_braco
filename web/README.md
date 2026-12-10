@@ -70,7 +70,15 @@ make logs S=web          # only the page's log lines
 
 After a reboot the boot service (`make boot-on`) starts only the arm: run `make web` for the page.
 
-There the page uses `ARM_SOURCE=ros`: it never opens the serial port, it is a client of `arm_driver`
+**On the Raspberry Pi** it runs in the `mission` container, next to `move_group` and `move_to_pose`, and reaches
+`arm_driver` on the Jetson over the cable:
+
+```bash
+make up                  # MoveIt 2 and the mission node (no page)
+make web                 # the page: http://<pi-ip>:8000 (the Pi's Wi-Fi address from a PC on the lab network)
+```
+
+On both the page uses `ARM_SOURCE=ros`: it never opens the serial port, it is a client of `arm_driver`
 ([docker/README.md](../docker/README.md)). Without `ARM_SOURCE` or `ARM_MOCK=1` the server refuses to start: there
 is no direct serial mode. Its lease is `arm_driver`'s control owner `web`, renewed every second while it lasts; the
 temperature levels come from `/diagnostics` (`temperature_monitor`). A move is a stream of targets at most 15° ahead of the real angles, resent
