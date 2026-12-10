@@ -74,10 +74,10 @@
   <!-- camera_link at the lens, in camera_mount (= tool0 axes), from the vendor mesh: lens centre
        41.5 mm out along the plate, the lens glass 12 mm from the flange face. It looks along
        tool0 +z, like the gripper; camera_link follows REP-103 (x forward), so x = tool0 z.
-       The roll of the image (camera_link about its x) is not known from the model: the hand-eye
-       calibration sets it. -->
+       Roll pi/2 about camera_link x, from the real image (2026-12-09): the gripper is on the
+       image's left, so image right = tool0 +x. The hand-eye calibration refines it. -->
   <xacro:property name="camera_xyz" value="0.0415 0 0.012"/>
-  <xacro:property name="camera_rpy" value="0 ${-pi / 2} 0"/>
+  <xacro:property name="camera_rpy" value="${pi / 2} ${-pi / 2} 0"/>
 
   <!-- Flange angle about the joint 6 axis, degrees. The flange's LEGO hole grid on the real arm
        is turned 45 deg from the vendor model at joint 6 = 0 (compared side by side with the real

@@ -25,6 +25,8 @@
   <exec_depend>joint_state_broadcaster</exec_depend>
   <exec_depend>joint_trajectory_controller</exec_depend>
   <exec_depend>braco_hardware</exec_depend>
+  <!-- The model (the arm on the lab bench) and braco_description's controllers.yaml -->
+  <exec_depend>braco_workcell</exec_depend>
   <exec_depend>braco_description</exec_depend>
   <exec_depend>xacro</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>

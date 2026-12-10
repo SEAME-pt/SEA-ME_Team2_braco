@@ -30,8 +30,8 @@ from moveit_configs_utils import MoveItConfigsBuilder
 
 
 def generate_launch_description():
-    model = os.path.join(get_package_share_directory('braco_description'),
-                         'urdf', 'braco.urdf.xacro')
+    model = os.path.join(get_package_share_directory('braco_workcell'),
+                         'urdf', 'workcell.urdf.xacro')
     moveit_config = (
         MoveItConfigsBuilder('braco', package_name='braco_moveit_config')
         # The model Gazebo runs, as in sim.launch.py: with the actuated gripper, or RViz dies on

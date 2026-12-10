@@ -9,9 +9,11 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <!-- The model (config/braco.urdf.xacro includes it) and its controllers.yaml -->
+  <!-- The model: the arm on the lab bench (braco_workcell, which config/braco.urdf.xacro
+       includes) and braco_description's controllers.yaml. Not braco_simulation: it needs
+       Gazebo, which only the PC image has; sim.launch.py includes its launch by path. -->
   <exec_depend>braco_description</exec_depend>
-  <exec_depend>braco_simulation</exec_depend>
+  <exec_depend>braco_workcell</exec_depend>
   <exec_depend>xacro</exec_depend>
   <!-- move_group: planning (OMPL), IK (KDL), trajectory execution through ros2_control -->
   <exec_depend>moveit_configs_utils</exec_depend>
@@ -29,12 +31,8 @@
   <exec_depend>joint_trajectory_controller</exec_depend>
   <exec_depend>moveit_ros_visualization</exec_depend>
   <exec_depend>rviz2</exec_depend>
-  <!-- scripts/lab_bench_scene.py: the table tops into the planning scene -->
+  <!-- the launch files find the model's package -->
   <exec_depend>ament_index_python</exec_depend>
-  <exec_depend>geometry_msgs</exec_depend>
-  <exec_depend>moveit_msgs</exec_depend>
-  <exec_depend>rclpy</exec_depend>
-  <exec_depend>shape_msgs</exec_depend>
 
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
@@ -50,6 +48,7 @@
   <test_depend>sensor_msgs</test_depend>
   <!-- test/test_launch.py: builds the launch descriptions (braco_simulation for sim's include) -->
   <test_depend>braco_description</test_depend>
+  <test_depend>braco_workcell</test_depend>
   <test_depend>braco_simulation</test_depend>
   <test_depend>launch</test_depend>
   <test_depend>launch_ros</test_depend>

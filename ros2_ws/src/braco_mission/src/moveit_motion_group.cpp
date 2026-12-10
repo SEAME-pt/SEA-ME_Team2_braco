@@ -14,6 +14,7 @@
 
 #include "braco_mission/moveit_motion_group.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <string>
@@ -68,7 +69,8 @@ moveit_msgs::msg::Constraints elbow_constraint(const MotionConfig & config)
 
 MoveItMotionGroup::MoveItMotionGroup(
   const rclcpp::Node::SharedPtr & node, const MotionConfig & config)
-: logger_(node->get_logger()), config_(config), group_(node, config.group)
+: logger_(node->get_logger()), config_(config), velocity_scaling_(config.velocity_scaling),
+  group_(node, config.group)
 {
   group_.setEndEffectorLink(config_.end_effector);
   group_.setMaxVelocityScalingFactor(config_.velocity_scaling);
@@ -126,7 +128,7 @@ CartesianPlan MoveItMotionGroup::plan_cartesian(
   trajectory.setRobotTrajectoryMsg(*start_state, path);
   trajectory_processing::TimeOptimalTrajectoryGeneration totg;
   if (!totg.computeTimeStamps(
-      trajectory, config_.velocity_scaling, config_.acceleration_scaling))
+      trajectory, velocity_scaling_, config_.acceleration_scaling))
   {
     out.fraction = -1.0;
     message = "time parameterisation (TOTG) failed";
@@ -145,6 +147,12 @@ CartesianPlan MoveItMotionGroup::plan_cartesian(
     logger_, "Cartesian path: %.1f%% planned, %zu points, %.1f s",
     out.fraction * 100.0, trajectory.getWayPointCount(), trajectory.getDuration());
   return out;
+}
+
+void MoveItMotionGroup::set_velocity_cap(double cap)
+{
+  velocity_scaling_ = std::min(config_.velocity_scaling, cap);
+  group_.setMaxVelocityScalingFactor(velocity_scaling_);
 }
 
 bool MoveItMotionGroup::execute()

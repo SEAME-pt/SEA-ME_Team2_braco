@@ -17,9 +17,10 @@ The launch descriptions of launch/, built without starting anything.
 
 Each file is loaded from the source tree (the installed copy is not measured by coverage) and
 its generate_launch_description() called: MoveItConfigsBuilder runs xacro and reads the share
-dirs of braco_description and this package. The exit handlers are driven with a ProcessExited
-event: a spawner that succeeds starts the domain check (#103), one that fails shuts the launch
-down; a check that passes starts move_group and RViz, one that fails shuts the launch down.
+dirs of braco_workcell, braco_description and this package. The exit handlers are driven with
+a ProcessExited event: a spawner that succeeds starts the domain check (#103), one that fails
+shuts the launch down; a check that passes starts move_group and RViz, one that fails shuts the
+launch down.
 """
 
 import importlib.util
@@ -161,10 +162,10 @@ def test_sim_controller_up_runs_the_domain_check(sim_ld):
 
 
 def test_sim_check_pass_starts_moveit(sim_ld):
-    """Domain check PASS: move_group, RViz (rviz arg) and the lab bench scene start."""
+    """Domain check PASS: move_group and RViz (rviz arg) start; the bench is in the model."""
     check, check_handler = sim_check(sim_ld)
     started = check_handler.handle(exited(check, 0), LaunchContext())
-    assert executables(started) == ['move_group', 'rviz2', 'lab_bench_scene.py']
+    assert executables(started) == ['move_group', 'rviz2']
     rviz = of_type(started, Node)[1]
     assert rviz_enabled(rviz, 'true')
     assert not rviz_enabled(rviz, 'false')
@@ -205,10 +206,8 @@ def real_check(real_ld):
 
 
 def test_real_arguments(real, real_ld):
-    """Default rviz to true, the domain check to the repository's script, the arm's bench pose."""
-    assert arguments(real_ld) == {
-        'rviz': 'true', 'domain_check': real.DOMAIN_CHECK,
-        'robot_x': '0.090', 'robot_y': '0.0875', 'robot_z': '0.74', 'robot_yaw': '0.0'}
+    """Default rviz to true and the domain check to the repository's script."""
+    assert arguments(real_ld) == {'rviz': 'true', 'domain_check': real.DOMAIN_CHECK}
 
 
 def test_real_runs_only_the_domain_check_first(real_ld):
@@ -220,10 +219,10 @@ def test_real_runs_only_the_domain_check_first(real_ld):
 
 
 def test_real_check_pass_starts_moveit(real_ld):
-    """Domain check PASS: move_group, RViz (rviz arg) and the lab bench scene start."""
+    """Domain check PASS: move_group and RViz (rviz arg) start; the bench is in the model."""
     check, check_handler = real_check(real_ld)
     started = check_handler.handle(exited(check, 0), LaunchContext())
-    assert executables(started) == ['move_group', 'rviz2', 'lab_bench_scene.py']
+    assert executables(started) == ['move_group', 'rviz2']
     rviz = of_type(started, Node)[1]
     assert rviz_enabled(rviz, 'true')
     assert not rviz_enabled(rviz, 'false')

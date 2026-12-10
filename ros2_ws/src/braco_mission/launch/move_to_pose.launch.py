@@ -32,6 +32,9 @@ on simulated time.
 
 The gripper (#148) follows real: the simulation drives gripper_action_controller, the real arm
 /arm/set_gripper on arm_driver. gripper:=sim or gripper:=real chooses it by hand.
+
+The named spots and objects of /pick_and_place come from the package's config/workspace.yaml;
+workspace_file:=<path> loads another one, and the node does not start if it does not load.
 """
 
 import os
@@ -48,8 +51,9 @@ from moveit_configs_utils import MoveItConfigsBuilder
 
 def moveit_config(mappings):
     """Return the MoveIt config of braco_moveit_config with the model built with `mappings`."""
-    model = os.path.join(get_package_share_directory('braco_description'),
-                         'urdf', 'braco.urdf.xacro')
+    # The arm on the lab bench (braco_workcell), the model move_group plans with
+    model = os.path.join(get_package_share_directory('braco_workcell'),
+                         'urdf', 'workcell.urdf.xacro')
     return (
         MoveItConfigsBuilder('braco', package_name='braco_moveit_config')
         .robot_description(file_path=model, mappings=mappings)
@@ -92,6 +96,7 @@ def move_to_pose_node(config, real, condition):
                 'position_tolerance_m': scaled('position_tolerance_m'),
                 'orientation_tolerance_deg': scaled('orientation_tolerance_deg'),
                 'gripper': gripper(real),
+                'workspace_file': LaunchConfiguration('workspace_file'),
             },
         ])
 
@@ -115,6 +120,10 @@ def generate_launch_description():
         DeclareLaunchArgument('gripper', default_value='',
                               description='sim (gripper_action_controller) or real '
                                           '(/arm/set_gripper); empty: follows real'),
+        DeclareLaunchArgument('workspace_file', default_value=os.path.join(
+                                  get_package_share_directory('braco_mission'), 'config',
+                                  'workspace.yaml'),
+                              description='the spots and objects of /pick_and_place by name'),
         move_to_pose_node(sim_config, False, UnlessCondition(real)),
         move_to_pose_node(real_config, True, IfCondition(real)),
     ])

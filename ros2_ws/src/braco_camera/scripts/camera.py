@@ -20,23 +20,32 @@ The only process that opens the camera device: everybody else (the web page,
 later the vision nodes) subscribes to the topic.
 
     pub  /camera/image_raw/compressed   sensor_msgs/CompressedImage (format "jpeg")
+    pub  /camera/camera_info            sensor_msgs/CameraInfo, same header as each image
 
 The camera is asked for MJPG, so its frames are published as they come, without
 decoding them; a camera that only gives raw frames is encoded here. Without the
 camera (unplugged, wrong device) the node keeps running and tries again every
 reopen_s seconds, so the rest of the system never depends on it.
+
+camera_info comes from camera_info_url (a camera_calibration YAML) when it matches
+the image size, else from hfov_deg as a pinhole camera without distortion, like
+Gazebo's wrist camera.
 """
 
+import math
 import threading
 import time
+from urllib.parse import urlparse
 
 import cv2
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import CompressedImage
+from sensor_msgs.msg import CameraInfo, CompressedImage
+import yaml
 
 TOPIC = '/camera/image_raw/compressed'
+INFO_TOPIC = '/camera/camera_info'
 JPEG_START = b'\xff\xd8'
 
 
@@ -54,6 +63,56 @@ def frame_period(fps):
     return 1.0 / max(1.0, float(fps))
 
 
+def default_intrinsics(width, height, hfov_deg):
+    """Return a pinhole camera without distortion, centred, with square pixels."""
+    f = width / (2.0 * math.tan(math.radians(hfov_deg) / 2.0))
+    cx, cy = width / 2.0, height / 2.0
+    return {'width': width, 'height': height, 'distortion_model': 'plumb_bob',
+            'd': [0.0] * 5,
+            'k': [f, 0.0, cx, 0.0, f, cy, 0.0, 0.0, 1.0],
+            'r': [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            'p': [f, 0.0, cx, 0.0, 0.0, f, cy, 0.0, 0.0, 0.0, 1.0, 0.0]}
+
+
+def load_calibration(url):
+    """
+    Return the calibration in a camera_calibration YAML (file:// URL or path), or None.
+
+    None if url is empty. Raises OSError, yaml.YAMLError, KeyError, TypeError or ValueError
+    on a bad file.
+    """
+    if not url:
+        return None
+    path = urlparse(url).path if url.startswith('file://') else url
+    with open(path, encoding='utf-8') as f:
+        c = yaml.safe_load(f)
+    calib = {'width': int(c['image_width']), 'height': int(c['image_height']),
+             'distortion_model': str(c['distortion_model']),
+             'd': [float(v) for v in c['distortion_coefficients']['data']],
+             'k': [float(v) for v in c['camera_matrix']['data']],
+             'r': [float(v) for v in c['rectification_matrix']['data']],
+             'p': [float(v) for v in c['projection_matrix']['data']]}
+    for key, size in (('k', 9), ('r', 9), ('p', 12)):
+        if len(calib[key]) != size:
+            raise ValueError('{} has {} values, not {}'.format(key, len(calib[key]), size))
+    return calib
+
+
+def camera_info(width, height, hfov_deg, calib=None):
+    """Return the CameraInfo of a width x height image: calib if of that size, else defaults."""
+    if calib is None or (calib['width'], calib['height']) != (width, height):
+        calib = default_intrinsics(width, height, hfov_deg)
+    msg = CameraInfo()
+    msg.width = width
+    msg.height = height
+    msg.distortion_model = calib['distortion_model']
+    msg.d = calib['d']
+    msg.k = calib['k']
+    msg.r = calib['r']
+    msg.p = calib['p']
+    return msg
+
+
 class Camera(Node):
     """Read the camera in a thread and publish every frame."""
 
@@ -66,7 +125,18 @@ class Camera(Node):
         self.quality = self.declare_parameter('jpeg_quality', 80).value
         self.frame_id = self.declare_parameter('frame_id', 'camera_optical_frame').value
         self.reopen_s = self.declare_parameter('reopen_s', 2.0).value
+        self.hfov_deg = self.declare_parameter('hfov_deg', 60.0).value
+        url = self.declare_parameter('camera_info_url', '').value
+        try:
+            self.calib = load_calibration(url)
+        except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError) as e:
+            self.get_logger().warn(
+                'calibration {} not loaded ({}): default intrinsics'.format(url, e))
+            self.calib = None
+        self.info = None
         self.pub = self.create_publisher(CompressedImage, TOPIC, qos_profile_sensor_data)
+        # Reliable, like Gazebo's bridge: matches reliable and best-effort subscribers
+        self.info_pub = self.create_publisher(CameraInfo, INFO_TOPIC, 10)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
@@ -101,9 +171,16 @@ class Camera(Node):
                     self._stop.wait(self.reopen_s)
                     continue
                 warned = False
+                # The size the camera gave, which may not be the one asked for
+                width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or self.width
+                height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or self.height
                 self.get_logger().info('camera {} open: {}x{} at {:g} fps'.format(
-                    self.device, int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
-                    int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)), self.fps))
+                    self.device, width, height, self.fps))
+                if self.calib and (self.calib['width'], self.calib['height']) != (width, height):
+                    self.get_logger().warn(
+                        'calibration is {}x{}, image {}x{}: default intrinsics'.format(
+                            self.calib['width'], self.calib['height'], width, height))
+                self.info = camera_info(width, height, self.hfov_deg, self.calib)
             started = time.monotonic()
             ok, frame = cap.read()
             data = to_jpeg(frame, self.quality) if ok and frame is not None else None
@@ -119,6 +196,8 @@ class Camera(Node):
             msg.format = 'jpeg'
             msg.data = data
             self.pub.publish(msg)
+            self.info.header = msg.header   # same stamp and frame: subscribers pair them
+            self.info_pub.publish(self.info)
             # cap.read() already waits for the camera; this only caps a faster one
             self._stop.wait(max(0.0, period - (time.monotonic() - started)))
         if cap is not None:

@@ -16,8 +16,8 @@
 MoveIt 2 on the simulated braco arm: plan in RViz, execute in Gazebo.
 
 Includes braco_simulation's gazebo.launch.py, then starts move_group and RViz once
-arm_controller is active, and puts the lab bench's table tops into the planning scene
-(scripts/lab_bench_scene.py). Before move_group it runs docker/tests/domain-check.sh
+arm_controller is active. The model is braco_workcell's, so the lab bench's tables are in the
+planning scene. Before move_group it runs docker/tests/domain-check.sh
 --target sim (#103): not the real arm's domain, one simulation on it; on FAIL it shuts down.
 
 In the dev container (pc image):
@@ -36,7 +36,6 @@ from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 from moveit_configs_utils import MoveItConfigsBuilder
 
@@ -49,8 +48,8 @@ def is_arm_controller_spawner(action):
 
 
 def generate_launch_description():
-    model = os.path.join(get_package_share_directory('braco_description'),
-                         'urdf', 'braco.urdf.xacro')
+    model = os.path.join(get_package_share_directory('braco_workcell'),
+                         'urdf', 'workcell.urdf.xacro')
     moveit_config = (
         MoveItConfigsBuilder('braco', package_name='braco_moveit_config')
         # The model Gazebo runs, not config/braco.urdf.xacro (the demo's mock hardware)
@@ -80,20 +79,13 @@ def generate_launch_description():
                             sim_time],
                 condition=IfCondition(LaunchConfiguration('rviz')))
 
-    # The table tops into move_group's planning scene (it waits for move_group), at the spawn
-    # pose gazebo.launch.py placed the arm with: MoveIt then refuses or avoids a pose in the table
-    lab_bench_scene = Node(
-        package='braco_moveit_config', executable='lab_bench_scene.py', output='screen',
-        parameters=[{name: ParameterValue(LaunchConfiguration(name), value_type=float)
-                     for name in ('robot_x', 'robot_y', 'robot_z', 'robot_yaw')}])
-
     domain_check = ExecuteProcess(
         cmd=['bash', LaunchConfiguration('domain_check'), '--target', 'sim'], output='screen')
 
     def on_check_exit(event, context):
         if event.returncode != 0:
             return [Shutdown(reason='domain check failed: move_group not started')]
-        return [move_group, rviz, lab_bench_scene]
+        return [move_group, rviz]
 
     def on_spawner_exit(event, context):
         # OnProcessExit also fires on failure: without the controller nothing can execute.

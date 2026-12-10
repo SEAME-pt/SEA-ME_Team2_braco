@@ -1,16 +1,24 @@
-# Pick an object at a known pose and place it at another one (braco_mission, issue #148).
-# The sequence: open -> pre-grasp above the pick pose -> straight line down -> close -> straight
-# line up -> pre-place above the place pose -> straight line down -> open -> straight line up.
-# A stage that fails ends the goal there: nothing moves after it.
+# Pick an object and place it somewhere else (braco_mission).
+# The sequence: open -> pre-grasp above the pick pose -> straight line down -> close -> grasp check
+# -> straight line up -> pre-place above the place pose -> straight line down -> open -> straight
+# line up. A stage that fails ends the goal there: nothing moves after it.
+#
+# Pick and place are each given by name or by pose. A name is a spot of the node's workspace file
+# (braco_mission config/workspace.yaml): the node takes its pose from there. Set the name or the
+# pose, not both: a goal with a name and a pose for the same end is refused.
 
 # Goal
-geometry_msgs/PoseStamped pick     # tcp at the grasp. Empty frame_id: the planning frame (world). Orientation all 0: position only
-geometry_msgs/PoseStamped place    # tcp where the object is let go, same conventions as pick
+string pick_spot                   # a spot of the workspace file; empty: use `pick`
+string place_spot                  # a spot of the workspace file; empty: use `place`
+string object                      # an object of the workspace file (grasp height, gripper values, speed); empty: the node's defaults
+geometry_msgs/PoseStamped pick     # tcp at the grasp, when pick_spot is empty. Empty frame_id: the planning frame (world). Orientation all 0: position only
+geometry_msgs/PoseStamped place    # tcp where the object is let go, when place_spot is empty; same conventions as pick
 float64 approach_height_m          # pre-grasp / pre-place this far above the pose (+z of the planning frame: vertical), the same up on the retreat; 0: the node's default
 ---
 # Result
 bool success                       # every stage ran and the tcp was within the node's tolerances at pick and place
 string failed_stage                # the stage that failed (one of the stages below); empty on success
+bool grasp_checked                 # the gripper told whether it holds the object (Gazebo). False: it could not tell (real arm), the goal went on
 float64 pick_position_error_m      # pick pose vs. the tcp measured from TF at the grasp; NaN if not reached
 float64 pick_orientation_error_rad # NaN if not reached or only the position was planned
 float64 place_position_error_m     # place pose vs. the tcp measured from TF at the release; NaN if not reached
@@ -18,12 +26,13 @@ float64 place_orientation_error_rad
 string message
 ---
 # Feedback
-string STAGE_GOAL = "goal"                # failed_stage only: the goal was refused, nothing moved
+string STAGE_GOAL = "goal"                # failed_stage only: the goal was refused (bad pose, unknown name, out of reach), nothing moved
 string STAGE_CONTROL = "control"          # real arm: take the control, arm_controller active
 string STAGE_OPEN = "open"
 string STAGE_PRE_GRASP = "pre_grasp"
 string STAGE_APPROACH_PICK = "approach_pick"
 string STAGE_CLOSE = "close"
+string STAGE_GRASP_CHECK = "grasp_check"  # the gripper closed on nothing: the object is not held
 string STAGE_RETREAT_PICK = "retreat_pick"
 string STAGE_PRE_PLACE = "pre_place"
 string STAGE_APPROACH_PLACE = "approach_place"

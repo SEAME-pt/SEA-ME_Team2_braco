@@ -1,11 +1,11 @@
-# mk/dev.mk - working on the code, in the `dev` container: shell run build test sim-gui gaze-gui rviz-gui moveit, plus
-# clean.
+# mk/dev.mk - working on the code, in the `dev` container: shell run build test sim-gui gaze-gui rviz-gui camera-gui
+# moveit, plus clean.
 #
 # `dev` is the same image as the system, with the workspace mounted at /ws, so a build here is what the system runs
 # after `make restart`. PC: started by `make up` or by these commands, and kept up. Jetson: a throw-away container
 # per command (`run --rm`), gone when the command ends.
 
-.PHONY: shell run build test sim-gui gaze-gui rviz-gui moveit clean
+.PHONY: shell run build test sim-gui gaze-gui rviz-gui camera-gui moveit clean
 
 ##@ Development (in the dev container)
 
@@ -53,6 +53,18 @@ rviz-gui: _image _dev_up ## PC: open RViz + MoveIt on the running simulation, in
 	$(call gui_start,$(RVIZ_GUI))
 
 sim-gui: gaze-gui rviz-gui ## PC: open both windows on the running simulation, in the background (make up SIM=1 first)
+
+# View only: the real arm's domain, or SIM=1 the simulation's (simulated time)
+CAMERA_RVIZ := /ws/install/braco_camera/share/braco_camera/rviz/camera.rviz
+CAMERA_GUI   = rviz2 -d $(CAMERA_RVIZ) --ros-args -p use_sim_time:=$(if $(filter 1,$(SIM)),true,false)
+camera-gui: _image _dev_up ## PC: RViz with the camera image and frames on the arm model, in the background (SIM=1: the simulation)
+ifeq ($(SIM),1)
+	$(gui_checks)
+	$(call gui_start,$(CAMERA_GUI))
+else
+	@[ "$(ROLE)" = pc ] || { echo "$@: RViz runs on the PC" >&2; exit 1; }
+	$(call gui_start,$(CAMERA_GUI),-e ROS_DOMAIN_ID=$(ARM_ROS_DOMAIN_ID))
+endif
 
 # MoveIt on the real arm (#101): the Jetson image has no MoveIt, so move_group runs here, on the arm's domain.
 # real.launch.py runs the domain check (#103) first and stops on FAIL. In the foreground: Ctrl-C ends it.

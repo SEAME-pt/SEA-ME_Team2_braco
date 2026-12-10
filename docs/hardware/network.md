@@ -167,6 +167,25 @@ Results with the cable-only profile on the Pi (2026-12-04; Jetson's `real` conta
 Before the profile (2026-12-03, every machine on the default), all six directions between the three machines passed.
 "First message after" includes DDS discovery, so it varies from run to run.
 
+### Camera over the cable
+
+`/camera/image_raw/compressed` crosses the cable to the Pi. Measured 2026-12-09: Jetson Nano with the `real` container
+running and the arm idle; Pi 5 in the test image above with the cable profile, idle; cable at 100 Mb/s; camera asked
+for 640×480 MJPG at 15 fps, looking at the lit lab. One subscriber on each board at the same time, 60 s per run,
+3 runs; `/joint_states` without a camera subscriber on the Pi as the baseline.
+
+| | Jetson | Pi |
+|---|---|---|
+| Frames per 60 s | 791–795 | 790–796 |
+| Frame gap p50 / max | 79.9 / 84.3 ms | 80.0 / 101.7 ms |
+| Frame size (mean) | 68–69 kB | 68–69 kB |
+| Bandwidth | 7.2–7.4 Mb/s | 7.3 Mb/s |
+| `/joint_states` | 19.0 Hz | 19.0–19.1 Hz (18.96 Hz without the camera) |
+
+- No frame lost on the cable, and the stream does not slow `/joint_states` on the Pi.
+- The camera uses about 7% of the cable. Each subscribing process on the Pi gets its own copy.
+- The camera gives about 13 fps of the 15 asked, on the Jetson too: the camera's limit, not the cable's.
+
 ## Known gaps
 
 - **No DDS between a PC and the Pi.** Nothing on the Pi needs it today. When nodes on the Pi (MoveIt) must be seen from a
@@ -174,7 +193,7 @@ Before the profile (2026-12-03, every machine on the default), all six direction
   and the cable (IP forwarding, a firewall rule, and a route on each PC). Not decided yet: the options are compared in
   [ADR-0007](../decisions/ADR-0007-jetson-raspberry-pi-link.md#pc--pi).
 - **The cable runs at 100 Mb/s.** The Jetson advertises 1000baseT/Full and the Pi 5 has gigabit Ethernet, so the cable
-  is the likely limit (only two pairs wired, or a damaged pair). Enough for `/joint_states` and trajectories; to check
-  with another cable before camera images cross the link.
+  is the likely limit (only two pairs wired, or a damaged pair). Enough for `/joint_states`, trajectories and the
+  camera ([Camera over the cable](#camera-over-the-cable)); to check with another cable.
 - The Pi has no image or compose profile in the repo yet; the test image above is built by hand, and the profile is
   passed by hand with `FASTDDS_DEFAULT_PROFILES_FILE`.
