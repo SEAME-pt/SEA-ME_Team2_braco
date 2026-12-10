@@ -371,7 +371,10 @@ Wi-Fi, `velocity_scaling` 0.1, the team's 34 mm cube, `approach_height_m` 0.05 (
 
 - With the default 5 mm tolerance each of these goals would have failed before the close, at `approach_pick` at the
   latest.
-- A STOP while the arm moves was not tried in these runs.
+- **STOP while the arm moves:** on a `/move_to_pose` goal turning joint 1 (`velocity_scaling` 0.05, 7.8°/s), upright and
+  away from the tables, STOP from the web page. The last movement in `/joint_states` came 0.23 s after the STOP and
+  0.8° further on, then the arm held still for the 10 s recorded. The goal ended with `STOP latched in arm_driver`, the
+  control was free, and no motion command followed. One run; not tried during a pick and place.
 - **Joint 4 heats up while the arm waits with the motors on.** At zero the gripper hangs to the side of joint 4: it went
   from 56 to 64 °C in about 3.5 min (`temperature_monitor` parks the arm at 65 °C). Stopped above `pl2` it got to 60 °C.
   With joint 4 at +40° and the others at 0 it cooled, from 61 to 43 °C in 2 min. Park the arm between runs, or wait there.
