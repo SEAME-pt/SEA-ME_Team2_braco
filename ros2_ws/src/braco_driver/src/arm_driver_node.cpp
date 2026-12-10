@@ -175,7 +175,12 @@ ArmDriver::CallbackReturn ArmDriver::on_configure(const rclcpp_lifecycle::State 
       const int state = req->data ? 1 : 0;
       runSerial(
         res->success, res->message, req->data ? "close gripper" : "open gripper",
-        [this, state]() {mc_->setGripperState(state, gripper_speed_);});
+        [this, state]() {
+          mc_->setGripperState(state, gripper_speed_);
+          // Keeps the port: a read right behind the command made the arm lose 5 of 40 of
+          // them, 0 of 40 after 25 ms (real arm, 2026-12-10)
+          std::this_thread::sleep_for(command_gap_);
+        });
     });
 
   {
