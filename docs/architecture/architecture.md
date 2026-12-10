@@ -2,7 +2,7 @@
 
 How the braco software is built today: layers, nodes, topics, packages and deployment. If the code and this document disagree, the code wins. CPU and memory: [resources.md](resources.md). Timing: [timing-budget.md](timing-budget.md).
 
-Last checked against the code: **2026-12-09**.
+Last checked against the code: **2026-12-10**.
 
 **Contents:** [Principles](#1-principles) · [Layers](#2-layers) · [Nodes and devices](#3-nodes-and-devices) · [Topics and services](#4-topics-and-services) · [Control of the arm](#5-control-of-the-arm) · [Packages](#6-packages) · [Deployment](#7-deployment) · [Launch and parameters](#8-launch-and-parameters) · [MoveIt 2, simulation and the real arm](#9-moveit-2-simulation-and-the-real-arm) · [Status](#10-status) · [Changing the architecture](#11-changing-the-architecture)
 
@@ -193,7 +193,7 @@ braco_camera braco_hardware braco_workcell ──► braco_description
 | | PC | Jetson Nano |
 |---|---|---|
 | Image | `braco-image/pc` | `braco-image/jetson` |
-| `dev` | stays up: shell, build, test, RViz2 (`make camera-gui`: camera image and frames), PlotJuggler, web page, `make moveit` (`move_group` for the real arm) | throw-away (`run --rm`): build, shell |
+| `dev` | stays up: shell, build, test, RViz2 (`make camera-gui`: camera image and frames), `make camera-calibrate` (camera intrinsics), PlotJuggler, web page, `make moveit` (`move_group` for the real arm) | throw-away (`run --rm`): build, shell |
 | System | `sim` (optional, `SIM=1`): Gazebo + controllers + `move_group` (`SIM_MOVEIT=true`, the default) | `real`: `arm_driver`, `temperature_monitor`, `joystick_teleop`, `camera`, `robot_state_publisher`, `ros2_control_node`; `make zero` / `park` / `resume` / `bench` / `fault` run in it |
 | ROS domain | per teammate, 20–29 (27 if unlisted; 28 the `braco_hardware` test, 29 the MoveIt launch test) | 22 |
 | Page source | `ARM_SOURCE=gazebo` | `ARM_SOURCE=ros` |

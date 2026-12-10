@@ -33,10 +33,12 @@ Gazebo's wrist camera.
 """
 
 import math
+import os
 import threading
 import time
 from urllib.parse import urlparse
 
+from ament_index_python.packages import get_package_share_directory
 import cv2
 import rclpy
 from rclpy.node import Node
@@ -74,17 +76,24 @@ def default_intrinsics(width, height, hfov_deg):
             'p': [f, 0.0, cx, 0.0, 0.0, f, cy, 0.0, 0.0, 0.0, 1.0, 0.0]}
 
 
+def url_path(url):
+    """Return the file of a package://, file:// URL or path; KeyError for an unknown package."""
+    if url.startswith('package://'):
+        package, _, relative = url[len('package://'):].partition('/')
+        return os.path.join(get_package_share_directory(package), relative)
+    return urlparse(url).path if url.startswith('file://') else url
+
+
 def load_calibration(url):
     """
-    Return the calibration in a camera_calibration YAML (file:// URL or path), or None.
+    Return the calibration in a camera_calibration YAML (package://, file:// URL or path), or None.
 
     None if url is empty. Raises OSError, yaml.YAMLError, KeyError, TypeError or ValueError
     on a bad file.
     """
     if not url:
         return None
-    path = urlparse(url).path if url.startswith('file://') else url
-    with open(path, encoding='utf-8') as f:
+    with open(url_path(url), encoding='utf-8') as f:
         c = yaml.safe_load(f)
     calib = {'width': int(c['image_width']), 'height': int(c['image_height']),
              'distortion_model': str(c['distortion_model']),

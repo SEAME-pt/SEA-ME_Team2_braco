@@ -5,6 +5,8 @@ find_package(ament_cmake REQUIRED)
 
 # A Python node, installed like a program: ros2 run braco_camera camera
 install(PROGRAMS scripts/camera.py DESTINATION lib/${PROJECT_NAME} RENAME camera)
+# PC only: camera_calibration is not a dependency, so the Jetson image does not get it
+install(PROGRAMS scripts/calibrate.sh DESTINATION lib/${PROJECT_NAME} RENAME calibrate)
 # Data only: rviz2 is not a dependency, so the Jetson image does not get it
 install(DIRECTORY rviz DESTINATION share/${PROJECT_NAME})
 

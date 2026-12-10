@@ -1,11 +1,11 @@
 # mk/dev.mk - working on the code, in the `dev` container: shell run build test sim-gui gaze-gui rviz-gui camera-gui
-# moveit, plus clean.
+# camera-calibrate moveit, plus clean.
 #
 # `dev` is the same image as the system, with the workspace mounted at /ws, so a build here is what the system runs
 # after `make restart`. PC: started by `make up` or by these commands, and kept up. Jetson: a throw-away container
 # per command (`run --rm`), gone when the command ends.
 
-.PHONY: shell run build test sim-gui gaze-gui rviz-gui camera-gui moveit clean
+.PHONY: shell run build test sim-gui gaze-gui rviz-gui camera-gui camera-calibrate moveit clean
 
 ##@ Development (in the dev container)
 
@@ -65,6 +65,13 @@ else
 	@[ "$(ROLE)" = pc ] || { echo "$@: RViz runs on the PC" >&2; exit 1; }
 	$(call gui_start,$(CAMERA_GUI),-e ROS_DOMAIN_ID=$(ARM_ROS_DOMAIN_ID))
 endif
+
+# The real camera only, on the arm's domain. In the foreground: closing the window ends it. SIZE/SQUARE: the board
+# (defaults in braco_camera's calibrate script).
+camera-calibrate: _image _dev_up ## PC: calibrate the real camera with a chessboard (SIZE=7x7 SQUARE=0.025), into ros2_ws/log/camera_calibration
+	@[ "$(ROLE)" = pc ] || { echo "$@: the calibrator runs on the PC" >&2; exit 1; }
+	$(call dev_cmd,-e ROS_DOMAIN_ID=$(ARM_ROS_DOMAIN_ID) $(if $(SIZE),-e SIZE=$(SIZE)) $(if $(SQUARE),-e SQUARE=$(SQUARE))) \
+	  ros2 run braco_camera calibrate
 
 # MoveIt on the real arm (#101): the Jetson image has no MoveIt, so move_group runs here, on the arm's domain.
 # real.launch.py runs the domain check (#103) first and stops on FAIL. In the foreground: Ctrl-C ends it.
