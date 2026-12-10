@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -32,6 +33,9 @@ namespace
 
 constexpr int ANGLE_READ_RETRIES = 1;
 constexpr auto ANGLE_READ_TIMEOUT = 30ms;  // no reply by then: skip this read
+// One short try, like the angles: a STOP cannot reach the port while a read waits
+constexpr int GRIPPER_READ_RETRIES = 1;
+constexpr auto GRIPPER_READ_TIMEOUT = 30ms;   // a read takes ~10 ms, 15 ms at most (2026-12-10)
 constexpr double DEG_TO_RAD = M_PI / 180.0;
 constexpr const char * INACTIVE =
   " refused: arm_driver inactive (ros2 lifecycle set /arm_driver activate)";
@@ -182,6 +186,18 @@ ArmDriver::CallbackReturn ArmDriver::on_configure(const rclcpp_lifecycle::State 
           std::this_thread::sleep_for(command_gap_);
         });
     });
+  get_gripper_srv_ = create_service<GetGripper>(
+    "arm/get_gripper",
+    [this](GetGripper::Request::ConstSharedPtr, GetGripper::Response::SharedPtr res) {
+      runSerial(
+        res->success, res->message, "read gripper",
+        [this, &res]() {
+          const auto value = mc_->getGripperValue(GRIPPER_READ_RETRIES, GRIPPER_READ_TIMEOUT);
+          // Thrown, so runSerial answers success false: a 0 would read as "closed"
+          if (!value) {throw std::runtime_error("no valid reply from the arm");}
+          res->value = static_cast<uint8_t>(*value);
+        });
+    });
 
   {
     std::lock_guard<std::mutex> lock(state_mutex_);
@@ -233,6 +249,7 @@ ArmDriver::CallbackReturn ArmDriver::on_cleanup(const rclcpp_lifecycle::State &)
   power_srv_.reset();
   release_srv_.reset();
   gripper_srv_.reset();
+  get_gripper_srv_.reset();
   read_only_srv_.reset();
   take_control_srv_.reset();
   release_stop_srv_.reset();
