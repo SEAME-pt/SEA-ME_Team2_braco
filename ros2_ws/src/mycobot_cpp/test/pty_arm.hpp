@@ -6,8 +6,8 @@
 // Two ways to use it, not both at once:
 //   manual   sent() returns the bytes written to the port, respond() answers the next requests
 //            with a fixed reply.
-//   serve()  a thread answers like the arm, from state(): angles, temperatures, voltages, power,
-//            moving and servo data. SEND_ANGLES / SEND_ANGLE move the angles there at once and
+//   serve()  a thread answers like the arm, from state(): angles, temperatures, voltages, gripper,
+//            power, moving and servo data. SEND_ANGLES / SEND_ANGLE move the angles there at once and
 //            SET_SERVO_DATA stores the value (unless ignoreWrites). Every frame is kept in received().
 
 #pragma once
@@ -69,6 +69,8 @@ public:
         Angles angles = ZERO_ANGLES;
         ServoTemps temps = {35, 35, 35, 35, 35, 35};
         std::array<int, 6> decivolts = {120, 120, 120, 120, 120, 120};  // 0.1 V steps
+        int gripper = 98;         // GET_GRIPPER_VALUE: as the real one reads when open
+        int gripperClosesAt = 1;  // where a close ends: 1 empty, more on an object
         bool powered = true;
         bool moving = false;
         std::map<std::pair<int, uint8_t>, int> servoData;  // (joint, address) -> value
@@ -249,6 +251,12 @@ private:
                 break;
             case protocol::GET_SERVO_VOLTAGES:
                 for (int v : s.decivolts) data.push_back(static_cast<uint8_t>(v));
+                break;
+            case protocol::SET_GRIPPER_STATE:  // 1 closes, 0 opens (at once), speed
+                if (f.data.size() == 2) s.gripper = f.data[0] ? s.gripperClosesAt : 98;
+                return {};
+            case protocol::GET_GRIPPER_VALUE:
+                data = {static_cast<uint8_t>(s.gripper)};
                 break;
             case protocol::IS_POWER_ON:
                 data = {static_cast<uint8_t>(s.powered)};
