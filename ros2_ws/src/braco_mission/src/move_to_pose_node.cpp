@@ -44,6 +44,9 @@ using LifecycleState = lifecycle_msgs::msg::State;
 constexpr const char * SOURCE = "mission";   // control owner name (ADR-0002, ADR-0004)
 constexpr const char * HARDWARE = "BracoSystem";       // <ros2_control name> of braco.real.xacro
 constexpr const char * CONTROLLER = "arm_controller";  // controllers.yaml
+// Longest wait, after a cancel, for rclcpp_action to mark the goal canceling (it does it right
+// after the cancel callback returns)
+constexpr std::chrono::seconds CANCELING_WAIT{1};
 
 Pose from_msg(const geometry_msgs::msg::Pose & p)
 {
@@ -257,6 +260,7 @@ rclcpp_action::GoalResponse MoveToPoseNode::accept()
     return rclcpp_action::GoalResponse::REJECT;
   }
   stop_in_goal_ = false;
+  cancel_in_goal_ = false;
   return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
 }
 
@@ -273,6 +277,7 @@ void MoveToPoseNode::on_stopped(bool latched)
 
 rclcpp_action::CancelResponse MoveToPoseNode::cancel()
 {
+  cancel_in_goal_ = true;   // before the stop: the goal's thread may see the move end at once
   motion_group_->stop();
   return rclcpp_action::CancelResponse::ACCEPT;
 }
@@ -281,14 +286,23 @@ template<typename Handle, typename Result>
 void MoveToPoseNode::finish(
   const std::shared_ptr<Handle> & goal, const std::shared_ptr<Result> & result, bool say_why)
 {
-  if (goal->is_canceling() || stop_in_goal_) {result->success = false;}
-  if (say_why && goal->is_canceling()) {
+  const bool cancelled = cancel_in_goal_ || goal->is_canceling();
+  if (cancelled) {
+    // canceled() needs the goal canceling, which rclcpp_action sets right after cancel()
+    // returns: wait for it, briefly
+    const auto until = std::chrono::steady_clock::now() + CANCELING_WAIT;
+    while (!goal->is_canceling() && std::chrono::steady_clock::now() < until) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  }
+  if (cancelled || stop_in_goal_) {result->success = false;}
+  if (say_why && cancelled) {
     result->message = "cancelled: " + result->message;
   } else if (say_why && stop_in_goal_) {
     result->message = "STOP latched in arm_driver: " + result->message;
   }
   RCLCPP_INFO(get_logger(), "%s", result->message.c_str());
-  if (goal->is_canceling()) {
+  if (cancelled && goal->is_canceling()) {
     goal->canceled(result);
   } else if (result->success) {
     goal->succeed(result);
@@ -414,7 +428,7 @@ void MoveToPoseNode::run_pick_and_place(const std::shared_ptr<PickGoalHandle> & 
     r.gripper_closed = object.gripper_closed;
     // Asked before every stage: a cancel, or a STOP latched while the goal runs
     const Interrupted interrupted = [this, goal]() {
-        if (goal->is_canceling()) {return std::string("cancelled");}
+        if (cancel_in_goal_ || goal->is_canceling()) {return std::string("cancelled");}
         if (stop_in_goal_) {return std::string("STOP latched in arm_driver");}
         return std::string();
       };

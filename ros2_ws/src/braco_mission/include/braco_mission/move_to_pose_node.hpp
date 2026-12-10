@@ -203,6 +203,10 @@ private:
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr stopped_sub_;
   std::atomic<bool> stopped_{false};      // arm/stopped: STOP latched in arm_driver (ADR-0005)
   std::atomic<bool> stop_in_goal_{false};   // a STOP came while the goal ran
+  // A cancel came while the goal ran. Set before cancel() stops the arm: rclcpp_action marks
+  // the goal canceling only after cancel() returns, and the goal's thread can see the stopped
+  // move end in between, with is_canceling() still false.
+  std::atomic<bool> cancel_in_goal_{false};
 };
 
 }  // namespace braco_mission
