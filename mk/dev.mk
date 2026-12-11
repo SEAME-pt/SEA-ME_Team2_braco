@@ -73,16 +73,13 @@ camera-calibrate: _image _dev_up ## PC: calibrate the real camera with a chessbo
 	$(call dev_cmd,-e ROS_DOMAIN_ID=$(ARM_ROS_DOMAIN_ID) $(if $(SIZE),-e SIZE=$(SIZE)) $(if $(SQUARE),-e SQUARE=$(SQUARE))) \
 	  ros2 run braco_camera calibrate
 
-# MoveIt on the real arm (#101): the Jetson image has no MoveIt, so move_group runs here, on the arm's domain.
-# real.launch.py runs the domain check (#103) first and stops on FAIL. In the foreground: Ctrl-C ends it.
-# RVIZ=false on the command line: no RViz window; WAIT=<s>: longer discovery for the domain check, as
-# make domain-check. Read docs/guides/safety.md §9 first.
-MOVEIT_RVIZ = $(if $(filter command line,$(origin RVIZ)),$(RVIZ),true)
-moveit: _image _dev_up ## PC: MoveIt on the real arm: domain check, then move_group + RViz (RVIZ=false: none)
-	@[ "$(ROLE)" = pc ] || { echo "$@: MoveIt runs on the PC (the Jetson image has none)" >&2; exit 1; }
-	$(call dev_cmd,-e ROS_DOMAIN_ID=$(ARM_ROS_DOMAIN_ID) -e ARM_ROS_DOMAIN_ID=$(ARM_ROS_DOMAIN_ID) \
-	  $(if $(filter command line,$(origin WAIT)),-e WAIT=$(WAIT))) \
-	  ros2 launch braco_moveit_config real.launch.py rviz:=$(MOVEIT_RVIZ)
+# MoveIt on the real arm runs only on the Pi, in `mission` (ADR-0007, #166): a second move_group on the arm's domain
+# (a PC's) could send goals to arm_controller too, which drops the running goal for the newest. The PCs never see
+# the Pi's nodes (cable only), so no domain check could catch it. The target stays to say where MoveIt went.
+moveit: ## Refuses: MoveIt on the real arm runs in the Pi's mission (make up there); a PC's, on make up SIM=1
+	@echo "$@: MoveIt on the real arm runs only on the Pi, in the mission container: make up there, make web for the page." >&2
+	@echo "$@: on a PC, MoveIt runs on the simulation: make up SIM=1 (SIM_MOVEIT=true), then make rviz-gui." >&2
+	@exit 1
 
 clean: _role ## Delete colcon's build/ install/ log/ and the ROS logs (~/.ros/log, here and in the containers)
 	rm -rf $(WS_DIR)/build $(WS_DIR)/install $(WS_DIR)/log $(HOME)/.ros/log

@@ -1,0 +1,7 @@
+# /arm/get_gripper on arm_driver: read once how open the gripper is. Reading moves nothing.
+#
+# The gripper still moves after /arm/set_gripper answers: wait for it before reading.
+---
+bool success     # false: no valid reply from the arm; value means nothing then
+uint8 value      # 0 (closed) .. 100 (fully open); an object between the fingers stops it in between
+string message

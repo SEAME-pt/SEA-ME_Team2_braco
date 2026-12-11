@@ -55,6 +55,7 @@ Codes from `pymycobot`'s `ProtocolCode`. The column "arm_driver" marks what the 
 | `0x23` | `getCoords()` | Reads the tool pose X, Y, Z, RX, RY, RZ (12 bytes) | |
 | `0x29` | `stop()` | Stops the motion at once | yes |
 | `0x2B` | `isMoving()` | Is the arm moving? | |
+| `0x65` | `getGripperValue()` | How open the gripper is, one byte: 0 closed .. 100 open ([below](#gripper-value)) | on request |
 | `0x66` | `setGripperState(state, speed)` | Gripper: `1` closes, `0` opens | yes |
 | `0x6A` | `setColor(r, g, b)` | LED colour on the arm's top | yes |
 | `0x53` / `0x52` | `getServoData()` / `setPid()` | Reads / writes servo settings (PID). Configuration only (`pid_tool`) | |
@@ -64,6 +65,38 @@ Codes from `pymycobot`'s `ProtocolCode`. The column "arm_driver" marks what the 
 - `0x52`, `0x53`, `0xE3` and `0xE5` are marked **"verify"** in `mycobot.hpp`: check them against your pymycobot
   version (`grep -nE "= 0x" .../pymycobot/common.py`) before relying on new uses.
 - Motion is **fire-and-forget**: the arm does not confirm a move. Read `getAngles()` to know where it is.
+- **Pause after a gripper command** (`0x66`): a request sent right behind it can make the arm lose the command, and
+  often gets no reply itself. `arm_driver` waits `command_gap_ms` (25 ms).
+
+### Gripper value
+
+Measured on 2026-12-10 on the real arm with the adaptive gripper, closing at speed 50, 1.5 s or more after each command:
+
+| Gripper | Value |
+|---|---|
+| Open | 97 to 98 |
+| Closed, nothing between the fingers | 1 |
+| Closed on the 34 mm cube (centred, deeper in, at the fingertips, slightly turned) | 56 to 64, held firmly each time |
+
+- The value says where the fingers stopped, not how firm the grip is. A very thin object would read almost as empty
+  (not measured).
+- **It tells about the grasp only right after a close.** With the servos released (`make park`) and powered again, the
+  fingers stay where they are: empty, after the cube had been taken out, the gripper read 65 (2026-12-10). After an open
+  and a close it read 1 again.
+- The request needs no data. The reply has no checksum: a value over 100 is refused.
+- **Time:** about 9.5 ms per read, 15 ms at most (900 reads at rest, no `arm_driver`, none failed).
+- **Motion:** an empty close or an open takes about 1.2 s; opening from the cube took up to 1.4 s.
+- **Lost commands**, 40 opens and closes per row, each followed by a read:
+
+  | Pause after the command | Commands lost | Reads with no reply |
+  |---|---|---|
+  | none | 5 | 28 |
+  | 25 ms | 0 | 0 |
+
+  Through `arm_driver`, with its pause: 0 of 40 lost.
+
+To measure again, with the system down (`make down`): `scripts/timing/gripper_read.py`, and `--lost 40` for the lost
+commands. **The gripper moves.**
 
 ## 4. Safety built into the library
 

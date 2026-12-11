@@ -14,7 +14,8 @@
 # docs/guides/safety.md section 10.
 #
 # FAULT_EXEC         command prefix that runs a command inside the system container (set by `make fault`)
-# FAULT_WEB_RESTART  command that starts the web page again after section 2 (set by `make fault`)
+# FAULT_WEB_RESTART  command that starts the web page again after section 2 (set by `make fault`); empty where the
+#                    page does not run (the Jetson), and section 2 is then skipped
 # FAULT_WEB_PORT     the page's port on this machine (set by `make fault`)
 
 set -u
@@ -230,7 +231,9 @@ fi
 want 2 && say "2. The web page dies mid-move"
 if ! want 2; then
   :
-elif [[ -z $WEB_RESTART ]] || ! curl -fsS -m 2 -o /dev/null "http://localhost:$WEB_PORT/api/status" 2>/dev/null; then
+elif [[ -z $WEB_RESTART ]]; then
+  record SKIP "page killed mid-move: the page runs on the Raspberry Pi, not on this machine"
+elif ! curl -fsS -m 2 -o /dev/null "http://localhost:$WEB_PORT/api/status" 2>/dev/null; then
   record SKIP "page killed mid-move: the page is not running (make web)"
 elif ask "Start a slow move of one joint on the page now (http://<jetson-ip>:8000). Is it moving?"; then
   watch_start page 8
@@ -358,28 +361,35 @@ else
   record SKIP "mission client killed (operator did not confirm the area)"
 fi
 
-want 6 && say "6. The network between the PC and the Jetson is cut mid-move"
-if ! want 6; then
-  :
-elif ask "On the PC, start a slow move (MoveIt goal with make moveit, or the page in the PC's browser). Is it moving?"; then
-  watch_start network 30
-  read -r -p "Pull the PC's network cable (or turn its Wi-Fi off) and press Enter at the same time... " _
+want 6 && say "6. The network is cut mid-move: the Pi-Jetson cable, then a PC's network"
+network_cut() {  # network_cut NAME "start the move" "unplug" "plug back" "fault": one cut, STOP from the Jetson
+  if ! ask "$2. Is it moving?"; then
+    record SKIP "$1 cut (no move)"
+    return
+  fi
+  watch_start "$1" 30
+  read -r -p "$3 and press Enter at the same time... " _
   t0=$(now)
   sleep 1
-  stop_during "the network cut (STOP sent from the Jetson)"
+  stop_during "the $1 cut (STOP sent from the Jetson)"
   wait "$WATCH_PID"
-  r=$(analyse network "$t0")
+  r=$(analyse "$1" "$t0")
   ms=$(field "$r" stop_ms)
   if [[ $ms != none ]] && ask "Did the arm stop, and stay still?"; then
-    record PASS "network cut: still after $ms ms"
-    row "Network PC-Jetson cut mid-move" "the Jetson side stops the move; STOP from the Jetson works" "$ms ms"
+    record PASS "$1 cut: still after $ms ms"
+    row "$5" "STOP from the Jetson works" "$ms ms"
   else
-    record FAIL "network cut: $r"
-    row "Network PC-Jetson cut mid-move" "**FAIL**: $r" "-"
+    record FAIL "$1 cut: $r"
+    row "$5" "**FAIL**: $r" "-"
   fi
-  read -r -p "Plug the PC back in, check the page shows the STOP released, and press Enter... " _
-else
-  record SKIP "network cut (no move from the PC)"
+  read -r -p "$4, check the page shows the STOP released, and press Enter... " _
+}
+# MoveIt and the page run on the Pi: the cable carries their goals and streams, a PC only the page in its browser
+if want 6; then
+  network_cut cable "On the Pi, start a slow move (a move_to_pose goal there, or the page)" \
+    "Pull the cable between the Pi and the Jetson" "Plug the cable back in" "Cable Pi-Jetson cut mid-move"
+  network_cut network "In a PC's browser, start a slow move with the page (it runs on the Pi)" \
+    "Pull the PC's network cable (or turn its Wi-Fi off)" "Plug the PC back in" "Network of a PC cut mid-move"
 fi
 
 want 7 && say "7. ros2_control_node dies mid-trajectory (the system must be restarted after it)"

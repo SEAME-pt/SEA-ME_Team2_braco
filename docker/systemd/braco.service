@@ -1,12 +1,15 @@
-# braco.service - start the system on the Jetson (the `real` container: ROS 2 launch of driver, temperature,
-# teleop + the web page) at boot. Installed by `make boot-on` (removed by `make boot-off`), which fills in @WORKDIR@ (this docker/ folder) and @DOCKER@.
+# braco.service - start this machine's system container at boot: `real` on the Jetson (ROS 2 launch of driver,
+# temperature, teleop, camera), `mission` on the Raspberry Pi (MoveIt 2 and the mission node). Installed by
+# `make boot-on` (removed by `make boot-off`), which fills in @WORKDIR@ (this docker/ folder), @DOCKER@, @SYSTEM@,
+# @FILES@ (the Pi's compose/rasp.yml: ROS 2 only over the cable, as make adds it) and the @PARK@ line.
 # The container has no restart policy; this unit brings it up after boot and takes it down on
-# `systemctl stop braco` or at shutdown. It never zeroes the arm, but parks it before the container stops: the
-# servos have their own supply, so a stopped arm_driver leaves them on, holding the pose, with no temperature watch.
-# A failed park (STOP latched, no arm_driver) does not block the stop ("-"). The same park as `make down`.
+# `systemctl stop braco` or at shutdown. On the Pi it starts even if the Jetson is down: `mission` waits for the arm.
+# On the Jetson it never zeroes the arm, but parks it before the container stops: the servos have their own supply,
+# so a stopped arm_driver leaves them on, holding the pose, with no temperature watch. A failed park (STOP latched,
+# no arm_driver) does not block the stop ("-"). The same park as `make down`. The Pi has no park line.
 
 [Unit]
-Description=SEA:ME arm services (ROS 2 driver, temperature monitor, joystick teleop, camera; the web page is make web)
+Description=SEA:ME arm system (@SYSTEM@ container)
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
@@ -15,10 +18,10 @@ Wants=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=@WORKDIR@
-ExecStart=@DOCKER@ compose up -d real
-ExecStop=-@DOCKER@ compose exec -T real ros_entrypoint.sh timeout 90 ros2 run braco_bringup park
-ExecStop=@DOCKER@ compose stop real
-ExecStop=@DOCKER@ compose rm --force real
+ExecStart=@DOCKER@ compose @FILES@ up -d @SYSTEM@
+@PARK@ExecStop=-@DOCKER@ compose @FILES@ exec -T @SYSTEM@ ros_entrypoint.sh timeout 90 ros2 run braco_bringup park
+ExecStop=@DOCKER@ compose @FILES@ stop @SYSTEM@
+ExecStop=@DOCKER@ compose @FILES@ rm --force @SYSTEM@
 TimeoutStartSec=120
 TimeoutStopSec=150
 

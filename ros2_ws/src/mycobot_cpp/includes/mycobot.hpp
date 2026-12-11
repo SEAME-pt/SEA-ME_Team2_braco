@@ -102,6 +102,7 @@ constexpr uint8_t GET_COORDS = 0x23;
 constexpr uint8_t STOP = 0x29;
 constexpr uint8_t IS_MOVING = 0x2B;
 
+constexpr uint8_t GET_GRIPPER_VALUE = 0x65;
 constexpr uint8_t SET_GRIPPER_STATE = 0x66;
 constexpr uint8_t SET_COLOR = 0x6A;
 
@@ -130,6 +131,9 @@ struct Pid {
     int d;
 };
 using PidSet = std::array<Pid, 6>;  // index 0 = J1 ... 5 = J6
+
+// ---- Gripper -------------------------------------------------------------------
+constexpr int GRIPPER_VALUE_MAX = 100;  // top of the range of getGripperValue(): fully open
 
 // ---- Servo temperatures --------------------------------------------------------
 using ServoTemps = std::array<int, 6>;     // J1..J6 servo temperature in deg C
@@ -243,6 +247,12 @@ public:
 
     // ---- Gripper and Atom LED ----------------------------------------------
     void setGripperState(int state, int speed);  // 0 = open, 1 = close
+    // How open the gripper is, 0 (closed) .. GRIPPER_VALUE_MAX; an object stops it in between.
+    // Reading moves nothing. nullopt if there is no valid reply, or the value is out of range (the
+    // reply has no checksum). Leave a pause after setGripperState(): a read sent right behind it
+    // can make the arm lose the gripper command.
+    std::optional<int> getGripperValue(int retries = 3,
+                                       std::chrono::milliseconds timeout = REPLY_TIMEOUT);
     void setColor(uint8_t r, uint8_t g, uint8_t b);
 
     // ---- Servo PID (configuration only: never call from a control loop) ---

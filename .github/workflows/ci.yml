@@ -181,6 +181,23 @@ jobs:
           cache-from: type=gha,scope=ci-base
           cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=ci-base,mode=max' || '' }}
 
+      # The Raspberry Pi's stage, built for amd64 and thrown away: it fails on a package name that does not exist.
+      # The `base` layers come from the cache of the step above; only its MoveIt layer is new, cached in its own
+      # scope. The arm64 build itself runs on the Pi (QEMU here would take too long).
+      - name: Build the Pi image (Dockerfile stage rasp, not kept)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: docker
+          target: rasp
+          push: false
+          build-args: |
+            USER_UID=${{ steps.ids.outputs.uid }}
+            USER_GID=${{ steps.ids.outputs.gid }}
+          cache-from: |
+            type=gha,scope=ci-base
+            type=gha,scope=rasp
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=rasp,mode=max' || '' }}
+
       # ccache and colcon's build/ make warm runs incremental. The key changes with the image definition,
       # so a new toolchain never reuses an old CMake cache. Restored on every run, saved (last step) only on pushes to
       # main, for the same reason as the image layers.

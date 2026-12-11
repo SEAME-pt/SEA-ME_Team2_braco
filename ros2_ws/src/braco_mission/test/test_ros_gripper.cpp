@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// ActionGripper and ServiceGripper against a fake gripper_action_controller and a fake
-// /arm/set_gripper, served by a test node in the same executor.
+// ActionGripper and ServiceGripper against a fake gripper_action_controller and fake
+// /arm/set_gripper and /arm/get_gripper, served by a test node in the same executor.
 
 #include <gtest/gtest.h>
 
@@ -37,6 +37,7 @@ using braco_mission::ServiceGripper;
 using braco_mission::make_gripper;
 using Command = ActionGripper::Command;
 using CommandHandle = rclcpp_action::ServerGoalHandle<Command>;
+using GetGripper = ServiceGripper::GetGripper;
 using SetBool = ServiceGripper::SetBool;
 
 namespace
@@ -65,6 +66,7 @@ protected:
     // Names of their own: a simulation running on the same domain serves the default ones
     config_.action = "/gripper_test/gripper_cmd";
     config_.service = "/gripper_test/set_gripper";
+    config_.read_service = "/gripper_test/get_gripper";
   }
 
   void TearDown() override
@@ -128,6 +130,32 @@ protected:
       });
   }
 
+  // The fake /arm/get_gripper: no valid reply to the first `failed_reads_`, then `value_`
+  void serve_read()
+  {
+    read_service_ = helper_->create_service<GetGripper>(
+      config_.read_service,
+      [this](const GetGripper::Request::SharedPtr, GetGripper::Response::SharedPtr response) {
+        response->success = ++reads_ > failed_reads_;
+        if (response->success) {
+          response->value = static_cast<uint8_t>(value_);
+        } else {
+          response->message = "read gripper failed: no valid reply from the arm";
+        }
+      });
+  }
+
+  // Close on the fake services, with the gripper reading `value` after it
+  bool close_reading(int value, Grasp & grasp, std::string & message)
+  {
+    value_ = value;
+    ServiceGripper gripper(*node_, config_);
+    serve_service();
+    serve_read();
+    spin();
+    return gripper.close(0.0, grasp, message);
+  }
+
   std::vector<double> positions()
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -155,6 +183,10 @@ protected:
   rclcpp_action::Server<Command>::SharedPtr server_;
   std::shared_ptr<CommandHandle> hanging_;
   rclcpp::Service<SetBool>::SharedPtr service_;
+  std::atomic<int> value_{1};
+  std::atomic<int> failed_reads_{0};
+  std::atomic<int> reads_{0};
+  rclcpp::Service<GetGripper>::SharedPtr read_service_;
   std::mutex mutex_;
   std::vector<std::string> names_;
   std::vector<double> positions_;
@@ -317,13 +349,104 @@ TEST_F(RosGripperTest, ServiceGripperClosesWithTrue)
 {
   ServiceGripper gripper(*node_, config_);
   serve_service();
+  serve_read();
   spin();
   std::string message;
   Grasp grasp = Grasp::Held;
   EXPECT_TRUE(gripper.open(1.0, message)) << message;
+  EXPECT_EQ(reads_, 0);   // only a close is checked
   EXPECT_TRUE(gripper.close(0.0, grasp, message)) << message;
   EXPECT_EQ(requests(), (std::vector<bool>{false, true}));
-  EXPECT_EQ(grasp, Grasp::Unknown);   // arm_driver reads no gripper value
+}
+
+// What each value after a close means, the limits included
+struct Reading
+{
+  int value;
+  bool closes;
+  Grasp grasp;
+};
+
+class ServiceGripperReads : public RosGripperTest, public ::testing::WithParamInterface<Reading>
+{
+};
+
+TEST_P(ServiceGripperReads, TellTheGrasp)
+{
+  std::string message;
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_EQ(close_reading(GetParam().value, grasp, message), GetParam().closes) << message;
+  EXPECT_EQ(grasp, GetParam().grasp);
+  if (!GetParam().closes) {EXPECT_TRUE(contains(message, "did not close")) << message;}
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  Values, ServiceGripperReads, ::testing::Values(
+    Reading{1, true, Grasp::Empty}, Reading{10, true, Grasp::Empty},
+    Reading{11, true, Grasp::Held}, Reading{59, true, Grasp::Held},
+    Reading{89, true, Grasp::Held},
+    // Still open: the command was lost. A failure, and the grasp is not set
+    Reading{90, false, Grasp::Unknown}, Reading{98, false, Grasp::Unknown}));
+
+TEST_F(RosGripperTest, ServiceGripperReadsAgainAfterALostReply)
+{
+  failed_reads_ = 2;
+  std::string message;
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_TRUE(close_reading(59, grasp, message)) << message;
+  EXPECT_EQ(grasp, Grasp::Held);
+  EXPECT_EQ(reads_, 3);
+}
+
+TEST_F(RosGripperTest, ServiceGripperWithoutAValueFailsTheClose)
+{
+  failed_reads_ = 100;
+  std::string message;
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_FALSE(close_reading(59, grasp, message));
+  EXPECT_EQ(
+    message, "close gripper: no gripper value: read gripper failed: no valid reply from the arm");
+  EXPECT_EQ(reads_, 3);   // it gives up
+}
+
+TEST_F(RosGripperTest, ServiceGripperIsReadyWhenItGivesAValue)
+{
+  ServiceGripper gripper(*node_, config_);
+  serve_service();
+  serve_read();
+  spin();
+  std::string message;
+  EXPECT_TRUE(gripper.ready(message)) << message;
+  EXPECT_TRUE(requests().empty());   // it only reads
+  failed_reads_ = 100;
+  EXPECT_FALSE(gripper.ready(message));
+  EXPECT_TRUE(contains(message, "no gripper value")) << message;
+}
+
+// An arm_driver from before /arm/get_gripper: the real arm moved with one on 2026-12-10
+TEST_F(RosGripperTest, ServiceGripperWithAnOlderDriverIsNotReady)
+{
+  ServiceGripper gripper(*node_, config_);
+  serve_service();   // no /arm/get_gripper
+  spin();
+  std::string message;
+  EXPECT_FALSE(gripper.ready(message));
+  EXPECT_TRUE(contains(message, "is not available")) << message;
+  Grasp grasp = Grasp::Unknown;
+  EXPECT_FALSE(gripper.close(0.0, grasp, message));
+  EXPECT_TRUE(contains(message, "is not available")) << message;
+}
+
+TEST_F(RosGripperTest, ServiceGripperRefusesBadValues)
+{
+  config_.kind = "real";
+  config_.empty_value = 90;
+  EXPECT_THROW(make_gripper(*node_, config_), std::invalid_argument);
+  config_.empty_value = -1;
+  EXPECT_THROW(make_gripper(*node_, config_), std::invalid_argument);
+  config_.empty_value = 10;
+  config_.open_value = 101;
+  EXPECT_THROW(make_gripper(*node_, config_), std::invalid_argument);
 }
 
 TEST_F(RosGripperTest, ServiceGripperWaitsForTheGripperToMove)
@@ -331,6 +454,7 @@ TEST_F(RosGripperTest, ServiceGripperWaitsForTheGripperToMove)
   config_.settle_s = 0.3;
   ServiceGripper gripper(*node_, config_);
   serve_service();
+  serve_read();
   spin();
   std::string message;
   Grasp grasp = Grasp::Unknown;

@@ -85,13 +85,16 @@ if(BUILD_TESTING)
   target_compile_definitions(test_move_to_pose_node PRIVATE
     MOVE_TO_POSE_EXE="$<TARGET_FILE:move_to_pose>")
   add_dependencies(test_move_to_pose_node move_to_pose)
-  # The two grippers against a fake gripper_action_controller and a fake /arm/set_gripper
+  # The two grippers against a fake gripper_action_controller and fake /arm/set_gripper and
+  # /arm/get_gripper services
   ament_add_ros_isolated_gtest(test_ros_gripper test/test_ros_gripper.cpp TIMEOUT 60)
   target_link_libraries(test_ros_gripper braco_mission_node)
 
   find_package(ament_cmake_pytest REQUIRED)
   # move_to_pose.launch.py's description and node parameters, without starting anything
   ament_add_pytest_test(test_launch test/test_launch.py)
+  # mission.launch.py's two includes and their arguments, without starting anything
+  ament_add_pytest_test(test_mission_launch test/test_mission_launch.py)
   # draw_line.py's path geometry and outputs, no ROS graph
   ament_add_pytest_test(test_draw_line test/test_draw_line.py)
   # run_goal_set.py's goal set checks and summary, no ROS graph

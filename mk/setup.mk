@@ -4,7 +4,7 @@ IMAGE_ARGS ?=
 NANO       ?=
 JETSON_TAG := $(IMAGE_TAG)-arm64
 
-.PHONY: setup role doctor image boot-on boot-off jetson-image re fclean
+.PHONY: setup role doctor image boot-on boot-off jetson-image re fclean _unit
 
 ##@ Setup (once per machine)
 
@@ -21,12 +21,24 @@ doctor: _role ## Check this machine: docker, compose, project files, .env, folde
 image: _role $(ENV_FILE) ## (Re)build this machine's image (IMAGE_ARGS='--no-cache --pull' for a clean one; slow)
 	$(COMPOSE) build $(IMAGE_ARGS) $(DEV)
 
-boot-on: _jetson ## Start the system at boot (systemd unit braco; needs sudo and a built workspace)
+# The unit runs compose in docker/ with make's override file (OVERRIDE_FILE: the Pi's rasp.yml; none on the Jetson),
+# and parks the arm on stop only where arm_driver runs (the Jetson).
+UNIT_FILES := $(if $(OVERRIDE_FILE), -f $(notdir $(COMPOSE_BASE)) -f $(patsubst $(DOCKER_DIR)/%,%,$(COMPOSE_DIR))/$(OVERRIDE_FILE).yml)
+UNIT_PARK  := $(if $(filter jetson,$(ROLE)),s|^@PARK@||,/^@PARK@/d)
+UNIT_RENDER = sed -e "s|@WORKDIR@|$(CURDIR)/$(DOCKER_DIR)|g" -e "s|@DOCKER@|$$(command -v docker)|g" \
+              -e "s|@SYSTEM@|$(SYSTEM)|g" -e "s| @FILES@|$(UNIT_FILES)|g" -e "$(UNIT_PARK)" $(SYSTEMD_UNIT)
+
+boot-on: _role ## Start this machine's system at boot, Jetson or Pi (systemd unit braco; needs sudo and a built workspace)
+	@case "$(ROLE)" in jetson|rasp) ;; *) echo "boot-on is for the Jetson and the Pi (this is ROLE=$(ROLE))" >&2; exit 1;; esac
 	@test -f $(BUILD_STAMP) || { echo "the workspace is not built yet: make up" >&2; exit 1; }
-	sed -e "s|@WORKDIR@|$(CURDIR)/$(DOCKER_DIR)|g" -e "s|@DOCKER@|$$(command -v docker)|g" $(SYSTEMD_UNIT) | sudo tee $(SYSTEMD_DEST) >/dev/null
+	$(UNIT_RENDER) | sudo tee $(SYSTEMD_DEST) >/dev/null
 	sudo systemctl daemon-reload
 	sudo systemctl enable --now braco.service
 	@echo "installed $(SYSTEMD_DEST): the system now starts at boot (make status)"
+
+# The unit boot-on installs, on stdout (no sudo): COMPOSE_PROFILES=jetson|rasp make -s _unit. Tested by make lint.
+_unit:
+	@$(UNIT_RENDER)
 
 boot-off: ## Do not start the system at boot any more (removes the unit; the system keeps running until make down)
 	-sudo systemctl disable braco.service
@@ -70,22 +82,33 @@ fclean: ## Remove ALL Docker containers, images, volumes and networks of this ma
 	rm -f $(ENV_FILE) $(MACHINE_STAMP)
 	@echo "fclean done. make setup (or make up) creates $(ENV_FILE) again"
 
-# ---- dev or jetson: asked once, kept in docker/.env as COMPOSE_PROFILES (pc or jetson) ------------
+# ---- dev, jetson or rasp: asked once, kept in docker/.env as COMPOSE_PROFILES (pc, jetson or rasp) --------
 # Enter keeps the detected machine. Without a terminal (boot service, CI) or with ROLE=... it does not ask.
 define ASK_ROLE
 role=$(ROLE); \
 if [ "$(origin ROLE)" != "command line" ] && [ -t 0 ]; then \
-  printf 'Is this machine the dev PC or the jetson? [dev/jetson] (Enter: %s) ' "$(if $(filter jetson,$(ROLE)),jetson,dev)"; \
-  read -r ans; case "$$ans" in "") ;; dev|pc) role=pc ;; jetson) role=jetson ;; \
-    *) echo "answer dev or jetson" >&2; exit 1 ;; esac; \
+  printf 'Is this machine the dev PC, the jetson or the rasp (Raspberry Pi)? [dev/jetson/rasp] (Enter: %s) ' \
+    "$(if $(filter jetson rasp,$(ROLE)),$(ROLE),dev)"; \
+  read -r ans; case "$$ans" in "") ;; dev|pc) role=pc ;; jetson) role=jetson ;; rasp) role=rasp ;; \
+    *) echo "answer dev, jetson or rasp" >&2; exit 1 ;; esac; \
 fi
 endef
 
-role: ## Ask again whether this machine is the dev PC or the jetson (saved in docker/.env; make up then uses it)
+# On the Pi, COMPOSE_FILE adds compose/rasp.yml (ROS 2 only over the cable) for a docker compose run by hand;
+# make adds it by itself. On the other machines that line stays commented.
+define SET_RASP_COMPOSE_FILE
+if [ "$$role" = rasp ]; then sed -i.bak "s|^# COMPOSE_FILE=compose.yml:compose/rasp.yml|COMPOSE_FILE=compose.yml:compose/rasp.yml|" $(1); \
+else sed -i.bak "s|^COMPOSE_FILE=compose.yml:compose/rasp.yml|# COMPOSE_FILE=compose.yml:compose/rasp.yml|" $(1); fi; \
+rm -f $(1).bak
+endef
+
+role: ## Ask again whether this machine is the dev PC, the jetson or the rasp (saved in docker/.env; make up then uses it)
 	@[ -f $(ENV_FILE) ] || { $(MAKE) --no-print-directory $(ENV_FILE); exit $$?; }
 	@$(ASK_ROLE); \
 	sed -i "s/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=$$role/" $(ENV_FILE); \
-	echo "saved: this machine is $$( [ $$role = pc ] && echo 'the dev PC (COMPOSE_PROFILES=pc)' || echo 'the jetson (COMPOSE_PROFILES=jetson)')"; \
+	$(call SET_RASP_COMPOSE_FILE,$(ENV_FILE)); \
+	case $$role in pc) what='the dev PC' ;; jetson) what='the jetson' ;; *) what='the rasp (Raspberry Pi)' ;; esac; \
+	echo "saved: this machine is $$what (COMPOSE_PROFILES=$$role)"; \
 	[ $$role = "$(ROLE)" ] || echo "make down first if the other machine's containers are running here, then make up"
 
 # ---- docker/.env, created once from .env.example with this machine's ids -----------------------
@@ -101,11 +124,11 @@ $(ENV_FILE): $(ENV_EXAMPLE)
 	    if [ -n "$$gid" ]; then sed "s/^$$var=.*/$$var=$$gid/" $@.tmp > $@.tmp2 && mv $@.tmp2 $@.tmp; \
 	    elif [ "$$role" = jetson ] && { [ $$grp = i2c ] || [ $$grp = input ]; }; then \
 	      echo "warning: no '$$grp' group on this host - $$var left empty, the real container cannot use the device (see make doctor)" >&2; fi; \
-	  done; mv $@.tmp $@; \
+	  done; $(call SET_RASP_COMPOSE_FILE,$@.tmp); mv $@.tmp $@; \
 	  echo "created $@ for ROLE=$$role (uid $$(id -u), gid $$(id -g))"; fi
 
 # ---- make doctor (QUIET=1 prints only the problems: what `make up` uses) ------------------------
-DOCTOR_RUN = ROLE=$(ROLE) GPU=$(GPU_FILE) ARCH=$(ARCH) UNAME_M=$(UNAME_M) IS_JETSON=$(IS_JETSON) MYCOBOT_PORT=$(MYCOBOT_PORT) \
+DOCTOR_RUN = ROLE=$(ROLE) GPU=$(GPU_FILE) ARCH=$(ARCH) UNAME_M=$(UNAME_M) IS_JETSON=$(IS_JETSON) IS_RASP=$(IS_RASP) MYCOBOT_PORT=$(MYCOBOT_PORT) \
              ENV_FILE=$(ENV_FILE) WS_DIRS="$(WS_DIRS)" PROJECT_FILES="$(PROJECT_FILES)" sh -c "$$DOCTOR_SH"
 
 define DOCTOR_SH
@@ -180,6 +203,13 @@ case "$$ROLE" in
     else warn "power mode is $$mode, not MAXN (10 W): sudo nvpmodel -m 0 (needs the barrel-jack supply)"; fi
     if [ "$$(awk 'NR > 1' /proc/swaps 2>/dev/null | wc -l)" -gt 0 ]; then ok "swap: $$(awk 'NR > 1 {s += $$3} END {printf "%d MB", s / 1024}' /proc/swaps)"
     else warn "no swap: colcon builds can run out of memory (sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile)"; fi
+    ;;
+  rasp)
+    if [ "$$ARCH" = arm64 ]; then ok "arm64 host"; else bad "host is $$UNAME_M, not arm64: ROLE=rasp is the Raspberry Pi"; fi
+    if [ -n "$$IS_RASP" ]; then ok "$$(tr -d '\000' < /proc/device-tree/model)"
+    else warn "this host does not look like a Raspberry Pi but ROLE=rasp: did you mean ROLE=pc?"; fi
+    if ip -4 addr show eth0 2>/dev/null | grep -q 'inet '; then ok "eth0 has an IPv4 address (the cable to the Jetson)"
+    else bad "eth0 has no IPv4 address: the cable to the Jetson is down, and ROS 2 on the Pi runs only over it (docs/hardware/network.md)"; fi
     ;;
 esac
 exit $$fail
