@@ -94,7 +94,7 @@ An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-c
 | `/arm/stopped` | `std_msgs/Bool`, latched: STOP latch | `arm_driver` | teleop, page, zero/park, `braco_hardware` |
 | `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | `temperature_monitor` | page |
 | `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage`, ≤ 15 fps, frame `camera_optical_frame` | `camera` (sim: Gazebo's wrist camera, `ros_gz_image`) | page |
-| `/camera/camera_info` | `sensor_msgs/CameraInfo`, same header as each image; default intrinsics until calibrated | `camera` (sim: Gazebo, `ros_gz_bridge`) | vision (planned) |
+| `/camera/camera_info` | `sensor_msgs/CameraInfo`, same header as each image; measured intrinsics ([camera.yaml](../../ros2_ws/src/braco_camera/config/camera.yaml)) | `camera` (sim: Gazebo, `ros_gz_bridge`) | vision (planned) |
 | `/arm/take_control` | `braco_interfaces/TakeControl` | `arm_driver` | teleop, page, zero/park, `move_to_pose` (`real:=true`) |
 | `/arm/power_on` | `std_srvs/Trigger` | `arm_driver` | teleop, page, zero/park |
 | `/arm/release_servos` | `std_srvs/Trigger` | `arm_driver` | page, zero/park |
@@ -194,7 +194,7 @@ braco_camera braco_hardware braco_workcell ──► braco_description
 | | PC | Jetson Nano | Raspberry Pi 5 |
 |---|---|---|---|
 | Image | `braco-image/pc` | `braco-image/jetson` | `braco-image/rasp` (MoveIt 2 without a GUI) |
-| `dev` | stays up: shell, build, test, RViz2 (`make camera-gui`: camera image and frames), PlotJuggler, web page | throw-away (`run --rm`): build, shell | throw-away (`run --rm`): build, shell |
+| `dev` | stays up: shell, build, test, RViz2 (`make camera-gui`: camera image and frames), `make camera-calibrate` (camera intrinsics), PlotJuggler, web page | throw-away (`run --rm`): build, shell | throw-away (`run --rm`): build, shell |
 | System | `sim` (optional, `SIM=1`): Gazebo + controllers + `move_group` (`SIM_MOVEIT=true`, the default) | `real`: `arm_driver`, `temperature_monitor`, `joystick_teleop`, `camera`, `robot_state_publisher`, `ros2_control_node`; `make zero` / `park` / `resume` / `bench` / `fault` run in it | `mission`: `move_group` (no RViz) and `move_to_pose` on the real arm (`braco_mission`'s `mission.launch.py`); no devices |
 | ROS domain | per teammate, 20–29 (27 if unlisted; 28 the `braco_hardware` test, 29 the MoveIt launch test) | 22 | 22, only over the cable to the Jetson (`compose/rasp.yml`) |
 | Builds | everything | `--packages-up-to braco_bringup` | `--packages-up-to braco_mission` |
@@ -289,7 +289,7 @@ Real arm (ADR-0004, ADR-0007): move_group on the Pi, the arm on the Jetson, both
 - `braco.launch.py sim:=true moveit:=true` adds `move_group` once `arm_controller` is active, on simulated time. The `sim` container runs it by default (`SIM_MOVEIT`); RViz opens from `dev` (`make rviz-gui`) and reaches it over DDS: [Run on the Gazebo arm](../../ros2_ws/src/braco_moveit_config/README.md#run-on-the-gazebo-arm).
 - `sim:=true` runs on the lab bench. The bench's tables are part of the model (`braco_workcell`'s `workcell.urdf.xacro`, the one place of the bench's measurements), which Gazebo spawns at the origin of `braco_simulation/worlds/lab_bench.sdf` (floor, light, physics, spots). Its `world` frame stays the table surface under the arm, so TF, MoveIt and the table-clearance check do not change. MoveIt plans around the tables because they are in its model, so a pose in the table is refused before the arm moves: [The lab bench](../../ros2_ws/src/braco_simulation/README.md#the-lab-bench), [braco_workcell](../../ros2_ws/src/braco_workcell/README.md).
 - The gripper moves: `gazebo.launch.py` builds the model with `gripper_actuated:=true` and adds `gripper_action_controller` (`/gripper_action_controller/gripper_cmd`, `ParallelGripperCommand`), outside MoveIt's `arm` group. The world runs Bullet Featherstone, the physics engine that enforces the gripper's five mimic joints. On the real arm the fingers stay fixed in the model: `arm_driver` reads the gripper only on request (`/arm/get_gripper`) and does not publish it in `/joint_states`.
-- The wrist camera renders too: a camera sensor at `camera_link` (`braco.gazebo.xacro`), 640×480 at 15 Hz like the real one, rendered by the world's Sensors system. `gazebo.launch.py` bridges it to the real camera's topic, `/camera/image_raw/compressed` (plus `/camera/image_raw` and `/camera/camera_info`), in `camera_optical_frame`, so the page shows it unchanged. Its field of view (60°) is not measured yet.
+- The wrist camera renders too: a camera sensor at `camera_link` (`braco.gazebo.xacro`), 640×480 at 15 Hz like the real one, rendered by the world's Sensors system. `gazebo.launch.py` bridges it to the real camera's topic, `/camera/image_raw/compressed` (plus `/camera/image_raw` and `/camera/camera_info`), in `camera_optical_frame`, so the page shows it unchanged. Its field of view is the real camera's, measured ([camera.yaml](../../ros2_ws/src/braco_camera/config/camera.yaml)).
 - How to run it: [Run the simulation](../../ros2_ws/src/braco_simulation/README.md#run-it).
 
 **Real arm** ([ADR-0004](../decisions/ADR-0004-trajectories-through-arm-driver.md), checklist: [safety.md §9](../guides/safety.md#9-first-moveit-2-motion-on-the-real-arm))
