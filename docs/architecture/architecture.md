@@ -249,9 +249,9 @@ Simulation: PC, sim container, the teammate's domain (20–29)
  braco_mission ──goal──► move_group ──FollowJointTrajectory──► arm_controller ──► gz_ros2_control ──► Gazebo
   move_to_pose           (MoveIt 2)
 
-Real arm (ADR-0004): move_group on the PC, the arm on the Jetson, both on domain 22
+Real arm (ADR-0004, ADR-0007): move_group on the Pi, the arm on the Jetson, both on domain 22, over the cable
 
-                 PC                    ║                         Jetson
+         Raspberry Pi (mission)        ║                         Jetson
  braco_mission ──goal──► move_group    ║
   real:=true             (MoveIt 2,    ║
   (use_control)           scaling 0.1) ║

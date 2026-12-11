@@ -44,7 +44,7 @@ Second `top` sample over 5 s; CPU as % of one core. RAM is RES, idle → traject
 
 The RES column sums to more than the container: shared libraries are counted in every process. `arm_driver` timing: [timing-budget.md](timing-budget.md).
 
-MoveIt 2 (`move_group`) and `braco_mission` run on the Raspberry Pi (the `mission` container), not on the Jetson (checked: no `move_group` in the container). `move_group` on the PC: ~220 MB, ≤ 6 % of one core (1 s samples) while planning the `run_goal_set.py` goals.
+MoveIt 2 (`move_group`) and `braco_mission` run on the Raspberry Pi (the `mission` container), not on the Jetson (checked: no `move_group` in the container).
 
 On the Raspberry Pi (measured 2026-12-10: Raspberry Pi 5, 16 GB, the `mission` container and the page running, the Jetson's `real` running, the arm not moving). `top` in the container, RES; CPU as % of one of the Pi's 4 cores:
 
