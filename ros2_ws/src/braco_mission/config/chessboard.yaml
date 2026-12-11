@@ -26,8 +26,28 @@ corners:
   a8: [0.0929, -0.0968, -0.0474]
   h8: [0.0900, 0.0831, -0.0485]
 
+# Added to every square centre, kept apart from the measured corners. +y is towards file h.
+# 2026-12-11, afternoon: the arm went down one file towards a (over e6 for f6): the board had
+# moved one square since the corners were measured. x: the fingers closing on the knight on f6
+# pulled it towards the arm, so the tcp came down short of it: 4 mm towards white.
+offset_m: [0.004, 0.025, 0.0]
+
+# Added on top of offset_m where a piece is put down (not at the discard spot): the piece hangs in
+# the fingers off the tcp. 2026-12-11, with offset_m above: the knight taken from f6 and put on
+# d5 landed on the corner of d5, d6, e5 and e6 (half a square towards the arm and towards h),
+# with offset_m x 0 then: x here takes back the 4 mm added to it since. Then the pawn d4 -> a1 on a1
+# needed a few mm nearer the arm and towards file a: -6 mm in x and in y (two tries of 3).
+place_offset_m: [0.0025, -0.0185, 0.0]
+
+# Per square, in place of place_offset_m: the error where a piece lands changes over the board
+# (2026-12-11). d5: the knight from f6 landed in the centre. h1: the bishop from b7 landed on g1
+# with place_offset_m, so 25 mm towards h, then 6 mm more.
+place_fix_m:
+  d5: [0.0085, -0.0125, 0.0]
+  h1: [0.0025, 0.0125, 0.0]
+
 # Check squares, left out of the corners: the mean of 3 readings each, same session. Within
-# 5 mm of their bilinear centre in x-y (test_chess_move.py checks it).
+# 5 mm of their bilinear centre in x-y, without offset_m (test_chess_move.py checks it).
 checks:
   d4: [0.1985, -0.0153, -0.0506]
   e5: [0.1743, 0.0102, -0.0507]
