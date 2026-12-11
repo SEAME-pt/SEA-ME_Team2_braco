@@ -22,7 +22,8 @@ network.
 
 First it runs docker/tests/domain-check.sh --target real (#103): right domain, one arm, no
 simulation on it. On FAIL the launch shuts down before move_group starts, so MoveIt never takes
-a simulation or a second arm for the real one. Read docs/guides/safety.md §9 first.
+a simulation or a second arm for the real one. Read docs/guides/safety.md §9 first. When move_group
+exits, the launch shuts down too.
 
 The model is braco_workcell's: the arm and the lab bench's tables, so MoveIt refuses a goal in
 the table and plans around it. The bench's measurements live in workcell.urdf.xacro only.
@@ -86,7 +87,12 @@ def generate_launch_description():
         # Exit status 1 is FAIL, 2 the check could not run: MoveIt starts on PASS only
         if event.returncode != 0:
             return [Shutdown(reason='domain check failed: move_group not started')]
-        return [move_group, rviz]
+        # Without move_group nothing plans: end the launch instead of idling, so the Pi's mission
+        # container stops and the fault is seen (as arm_driver does on the Jetson)
+        return [move_group, rviz,
+                RegisterEventHandler(OnProcessExit(
+                    target_action=move_group,
+                    on_exit=[Shutdown(reason='move_group exited')]))]
 
     return LaunchDescription([
         DeclareLaunchArgument('rviz', default_value='true',
