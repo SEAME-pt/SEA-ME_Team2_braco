@@ -20,6 +20,13 @@ Play one chess move on the real board: pick the piece on one square, place it on
   ros2 run braco_mission chess_move.py Ng8f6
   ros2 run braco_mission chess_move.py d5xe4 --captured p
   ros2 run braco_mission chess_move.py d7d5 --dry-run
+  ros2 run braco_mission chess_move.py --serve      # the /chess_move action instead
+  ros2 action send_goal /chess_move braco_interfaces/action/ChessMove \
+      "{move: Nf6d5, ghost: true}" --feedback
+
+--serve takes one move per goal (braco_interfaces/ChessMove: move, captured, ghost, ghost_lift_m),
+reads config/chessboard.yaml again for each, asks nothing before moving the arm, and sends the
+lines printed here as feedback. One goal at a time; a goal cannot be cancelled.
 
 A move is [piece]<from>[x]<to>: the piece is p n b r q k (any case, default p, a pawn); x means a
 capture, and --captured says which piece is taken. A capture first moves the taken piece to the
@@ -31,19 +38,22 @@ corner squares); each pick and place is one /pick_and_place goal in the board's 
 the piece's grasp height above the board. Needs the move_to_pose node running
 (move_to_pose.launch.py).
 
-The tool cannot point straight down over the whole board: near the base (rank 8) the wrist folds
-onto link2, and the far corners (rank 1) are out of reach. So each pick and place is tilted about
-the board's tangent, by the first angle of TILTS_DEG whose line down MoveIt plans in full
-(/compute_ik at the approach height from LINE_SEEDS seeds, then /compute_cartesian_path down to
-the grasp, collisions on; planning only, nothing moves): 0 deg in the middle,
-+ (tip towards the base, wrist out) near it, - far from it.
+The gripper goes straight down where it can, and it cannot over the whole board: near the base
+(ranks 7-8) the wrist folds onto link2, and rank 1 is out of reach. There it tilts a little
+(TILTS_DEG, at most 12 deg); a square with no line down at any of them is refused before anything
+moves. d8, c7 and d7 need more. Each end takes
+the first tilt of TILTS_DEG (about the board's tangent) whose line down MoveIt plans in full:
+/compute_ik at the approach height from up to LINE_SEEDS seeds, then /compute_cartesian_path
+down to the grasp, collisions on; planning only, nothing moves. With more tilts: + is the tip
+towards the base (wrist out), - away from it.
 
 The arm moves: on the real arm follow docs/guides/safety.md section 9, with a hand near the power.
 It shows the plan and asks before moving; --yes skips the question, --dry-run only shows it.
 
 --ghost plays the motion only, for a demonstration: over the from square, down, close the gripper,
 up, over the to square, down, open it, up, with /move_to_pose, /move_cartesian and the gripper
-directly: no /pick_and_place, so no grasp check. The low point is --ghost-lift-mm (default 10)
+directly: no /pick_and_place, so no grasp check; a move that ends outside the node's tolerance
+goes on (the real arm misses it by 6 to 10 mm). The low point is --ghost-lift-mm (default 18)
 above the piece's grasp height. The gripper: on the real arm (/arm/set_gripper present) it can
 only open or close fully; in Gazebo it closes to GHOST_CLOSE (0 closed .. 1 open), not fully.
 """
@@ -59,14 +69,26 @@ PIECES = 'pnbrqk'
 PIECE_NAMES = {'p': 'pawn', 'n': 'knight', 'b': 'bishop', 'r': 'rook', 'q': 'queen', 'k': 'king'}
 CORNERS = ('a1', 'h1', 'a8', 'h8')
 MOVE_RE = re.compile(r'^([pnbrqk])?([a-h][1-8])(x)?([a-h][1-8])$')
-# Tilts tried for each pick and place, in order: straight down first, then more and more tilted
-TILTS_DEG = (0, 10, -10, 20, -20, 30, -30)
-GHOST_LIFT_M = 0.010   # --ghost: the low point this far above the grasp height
+# Tilts tried for each pick and place, in order: straight down first, then at most 12 deg, only
+# where straight down does not plan. 20-30 deg knocked the pieces on the next squares over; rank 1
+# needs about 6 deg (the real arm, put on a1 by hand, stood 5.7 deg off vertical) and h1 12
+# (2026-12-11).
+TILTS_DEG = (0, 3, -3, 6, -6, 9, -9, 12, -12)
+GHOST_LIFT_M = 0.018   # --ghost: the low point this far above the grasp height
 GHOST_CLOSE = 0.4      # --ghost in Gazebo: close to this fraction, 0 closed .. 1 open
 # Gazebo's gripper (braco_mission's gripper defaults): the master joint at fraction 1 and 0
 SIM_GRIPPER_JOINT, SIM_OPEN_RAD, SIM_CLOSED_RAD = 'gripper_controller', 0.15, -0.74
 REAL_GRIPPER_SETTLE_S = 1.5   # the real gripper still moves after /arm/set_gripper answers
-LINE_SEEDS = 3   # a tilt is kept when the line down plans from this many IK solutions at the top
+# --ghost: wait this long after closing before going up: 1.5 s left the real gripper loose on the
+# piece (2026-12-11)
+REAL_GRIPPER_CLOSE_S = 3.0
+# --ghost: at the bottom the gripper waits SETTLE_MIN_S, then until no joint moved more than
+# SETTLE_RAD in SETTLE_WINDOW_S (at most SETTLE_TIMEOUT_S more). arm_driver stops the arm 300 ms
+# after the last motion command, and the arm sags a few mm then: it did so right as the gripper
+# let go of the piece (2026-12-11). The wait puts the sag before the gripper.
+SETTLE_MIN_S, SETTLE_RAD, SETTLE_WINDOW_S, SETTLE_TIMEOUT_S = 1.0, 0.002, 0.5, 3.0
+LINE_TRIES = 3   # --ghost: a line down or up whose execution fails is planned again
+LINE_SEEDS = 12  # IK solutions at the top tried for the line down; one that plans keeps the tilt
 
 
 # ---- Board and moves (no ROS) -------------------------------------------------------------
@@ -144,6 +166,13 @@ def parse_board(data):
     if not isinstance(pieces, dict) or set(pieces) != set(PIECES):
         raise ValueError('pieces: needs exactly %s' % ' '.join(PIECES))
     discard = data.get('discard')
+    offset = data.get('offset_m')
+    place_offset = data.get('place_offset_m')
+    place_fix = data.get('place_fix_m') or {}
+    if not isinstance(place_fix, dict):
+        raise ValueError('place_fix_m: needs square: [x, y, z]')
+    for square in place_fix:
+        parse_square(str(square))
     return {
         'frame': str(data['frame']),
         'corners': {k: _point(v, 'corners.' + k) for k, v in corners.items()},
@@ -152,6 +181,10 @@ def parse_board(data):
         'pieces': {k: _positive((v or {}).get('grasp_height_m'), 'pieces.%s.grasp_height_m' % k)
                    for k, v in pieces.items()},
         'discard': None if discard is None else _point(discard, 'discard'),
+        'offset': [0.0, 0.0, 0.0] if offset is None else _point(offset, 'offset_m'),
+        'place_offset': [0.0, 0.0, 0.0] if place_offset is None
+        else _point(place_offset, 'place_offset_m'),
+        'place_fix': {str(k): _point(v, 'place_fix_m.%s' % k) for k, v in place_fix.items()},
     }
 
 
@@ -161,8 +194,9 @@ def square_centre(board, square):
     square_name(file, rank)   # range check of an index
     u, v = file / 7.0, rank / 7.0   # the corner squares' centres are at 0 and 7
     c = board['corners']
+    offset = board.get('offset', [0.0, 0.0, 0.0])
     return [(1 - u) * (1 - v) * c['a1'][i] + u * (1 - v) * c['h1'][i]
-            + (1 - u) * v * c['a8'][i] + u * v * c['h8'][i] for i in range(3)]
+            + (1 - u) * v * c['a8'][i] + u * v * c['h8'][i] + offset[i] for i in range(3)]
 
 
 def matrix(board):
@@ -195,9 +229,16 @@ def plan(board, move):
     steps.append({
         'what': '%s %s -> %s' % (PIECE_NAMES[move['piece']], move['from'], move['to']),
         'pick': grasp_point(board, move['from'], move['piece']),
-        'place': grasp_point(board, move['to'], move['piece']),
+        'place': [a + b for a, b in zip(grasp_point(board, move['to'], move['piece']),
+                                        place_offset(board, move['to']))],
     })
     return steps
+
+
+def place_offset(board, square):
+    """Return the correction where a piece is put down on `square`: its own, else the default."""
+    fix = board.get('place_fix', {})
+    return fix[square] if square in fix else board.get('place_offset', [0.0, 0.0, 0.0])
 
 
 def quat_mul(a, b):
@@ -253,8 +294,10 @@ def line_checker(node, frame):
     """
     Return (clients, line_ok): line_ok(low, top, q) plans, without moving, the line down.
 
-    IK at `top` from LINE_SEEDS seeds (the current state, then random joints); from each solution
-    /compute_cartesian_path must plan the whole line to `low`. Collisions on.
+    IK at `top` from up to LINE_SEEDS seeds (the current state, then random joints); true when
+    /compute_cartesian_path plans the whole line to `low` from one of the solutions. Not from
+    every one: a random seed can land on the other elbow, where the line never plans, and refuse
+    a square the arm reaches (real arm, 2026-12-11). Collisions on.
     """
     import random
 
@@ -292,7 +335,7 @@ def line_checker(node, frame):
                 r.robot_state.joint_state.position = [rng.uniform(-2.5, 2.5) for _ in joints]
             solution = ask(ik, request)
             if solution.error_code.val != MoveItErrorCodes.SUCCESS:
-                return False
+                continue
             down = GetCartesianPath.Request()
             down.header.frame_id = frame
             down.start_state = solution.solution
@@ -300,11 +343,19 @@ def line_checker(node, frame):
             down.waypoints = [pose(low, q)]
             down.max_step = 0.005
             down.avoid_collisions = True
-            if ask(cartesian, down).fraction < 0.999:
-                return False
-        return True
+            if ask(cartesian, down).fraction >= 0.999:
+                return True
+        return False
 
     return (ik, cartesian), line_ok
+
+
+OUTPUT = [print]   # where say() writes: print on the command line, the feedback under --serve
+
+
+def say(text):
+    """Write one line of progress (see OUTPUT)."""
+    OUTPUT[0](text)
 
 
 def call(node, client, goal, label):
@@ -312,13 +363,13 @@ def call(node, client, goal, label):
     import rclpy
 
     def feedback(f):
-        print('   ', label, f.feedback.stage)
+        say('    %s %s' % (label, f.feedback.stage))
 
     sent = client.send_goal_async(goal, feedback_callback=feedback)
     rclpy.spin_until_future_complete(node, sent)
     handle = sent.result()
     if not handle.accepted:
-        print('   refused: another goal is running')
+        say('   refused: another goal is running')
         return None
     done = handle.get_result_async()
     rclpy.spin_until_future_complete(node, done)
@@ -331,28 +382,30 @@ def run(board, steps, approach_height_m):
     from braco_interfaces.action import PickAndPlace
     from rclpy.action import ActionClient
 
-    rclpy.init()
+    owner = not rclpy.ok()   # under --serve rclpy runs already
+    if owner:
+        rclpy.init()
     node = rclpy.create_node('chess_move')
     client = ActionClient(node, PickAndPlace, 'pick_and_place')
     services, line_ok = line_checker(node, board['frame'])
     try:
         if not client.wait_for_server(timeout_sec=10.0):
-            print('no /pick_and_place: is braco_mission move_to_pose.launch.py running?')
+            say('no /pick_and_place: is braco_mission move_to_pose.launch.py running?')
             return 1
         if not all(c.wait_for_service(timeout_sec=10.0) for c in services):
-            print('no /compute_ik or /compute_cartesian_path: is MoveIt (move_group) running?')
+            say('no /compute_ik or /compute_cartesian_path: is MoveIt (move_group) running?')
             return 1
         for i, step in enumerate(steps, 1):
             goal = PickAndPlace.Goal()
-            print('%d. %s ...' % (i, step['what']))
+            say('%d. %s ...' % (i, step['what']))
             for name, end, xyz in (('pick', goal.pick, step['pick']),
                                    ('place', goal.place, step['place'])):
                 choice = choose_tilt(line_ok, board['orientation'], xyz, approach_height_m)
                 if choice is None:
-                    print('   no tilt of %s reaches the %s at %s: nothing moved for this step'
-                          % (list(TILTS_DEG), name, xyz))
+                    say('   no tilt of %s reaches the %s at %s: nothing moved for this step'
+                        % (list(TILTS_DEG), name, xyz))
                     return 1
-                print('   %s tilted %+d deg' % (name, choice[0]))
+                say('   %s tilted %+d deg' % (name, choice[0]))
                 end.header.frame_id = board['frame']
                 end.pose.position.x, end.pose.position.y, end.pose.position.z = xyz
                 o = end.pose.orientation
@@ -362,14 +415,15 @@ def run(board, steps, approach_height_m):
             if result is None:
                 return 1
             if not result.success:
-                print('   failed at %s: %s' % (result.failed_stage or '?', result.message))
+                say('   failed at %s: %s' % (result.failed_stage or '?', result.message))
                 return 1
-            print('   done: pick error %.1f mm, place error %.1f mm' % (
+            say('   done: pick error %.1f mm, place error %.1f mm' % (
                 result.pick_position_error_m * 1000, result.place_position_error_m * 1000))
         return 0
     finally:
         node.destroy_node()
-        rclpy.try_shutdown()
+        if owner:
+            rclpy.try_shutdown()
 
 
 def gripper_mover(node):
@@ -386,9 +440,12 @@ def gripper_mover(node):
     from rclpy.action import ActionClient
     from std_srvs.srv import SetBool
 
+    from braco_interfaces.srv import GetGripper
+
     real = node.create_client(SetBool, 'arm/set_gripper')
+    read = node.create_client(GetGripper, 'arm/get_gripper')
     if real.wait_for_service(timeout_sec=2.0):
-        print('gripper: the real arm (/arm/set_gripper, open or fully closed only)')
+        say('gripper: the real arm (/arm/set_gripper, open or fully closed only)')
 
         def move_real(fraction):
             future = real.call_async(SetBool.Request(data=fraction < 1.0))
@@ -397,14 +454,20 @@ def gripper_mover(node):
                 return 'arm_driver did not answer'
             if not future.result().success:
                 return future.result().message
-            time.sleep(REAL_GRIPPER_SETTLE_S)
+            time.sleep(REAL_GRIPPER_SETTLE_S if fraction >= 1.0 else REAL_GRIPPER_CLOSE_S)
+            if read.service_is_ready():   # how far it closed, to see it on the piece
+                future = read.call_async(GetGripper.Request())
+                rclpy.spin_until_future_complete(node, future, timeout_sec=5.0)
+                value = future.result()
+                if value is not None and value.success:
+                    say('    gripper at %d (0 closed .. 100 open)' % value.value)
             return ''
         return move_real
 
     sim = ActionClient(node, ParallelGripperCommand, 'gripper_action_controller/gripper_cmd')
     if not sim.wait_for_server(timeout_sec=5.0):
         return None
-    print('gripper: Gazebo (gripper_action_controller)')
+    say('gripper: Gazebo (gripper_action_controller)')
 
     def move_sim(fraction):
         goal = ParallelGripperCommand.Goal()
@@ -416,37 +479,86 @@ def gripper_mover(node):
 
 
 def run_ghost(board, steps, approach_height_m, lift_m):
-    """Play the steps' motion only (no gripper); return 0 when all succeed, else 1."""
+    """Play the steps' motion and gripper, no grasp check; return 0 when all succeed, else 1."""
+    import time
+
     import rclpy
     from braco_interfaces.action import MoveCartesian, MoveToPose
     from geometry_msgs.msg import Pose
     from rclpy.action import ActionClient
+    from sensor_msgs.msg import JointState
 
-    rclpy.init()
+    owner = not rclpy.ok()   # under --serve rclpy runs already
+    if owner:
+        rclpy.init()
     node = rclpy.create_node('chess_move')
     to_pose = ActionClient(node, MoveToPose, 'move_to_pose')
     line = ActionClient(node, MoveCartesian, 'move_cartesian')
+    joints = []   # the last /joint_states, for settled()
+    node.create_subscription(JointState, 'joint_states', lambda m: joints.append(m.position), 10)
+
+    def settled():
+        """Wait until the joints stop moving (the real arm ends a line after it is reported)."""
+        stop = time.monotonic() + SETTLE_MIN_S
+        while time.monotonic() < stop:
+            rclpy.spin_once(node, timeout_sec=0.02)
+        end = time.monotonic() + SETTLE_TIMEOUT_S
+        last = None
+        while time.monotonic() < end:
+            joints.clear()
+            stop = time.monotonic() + SETTLE_WINDOW_S
+            while time.monotonic() < stop:
+                rclpy.spin_once(node, timeout_sec=0.02)
+            if joints:
+                now = joints[-1]
+                if last is not None and len(now) == len(last) \
+                        and max(abs(a - b) for a, b in zip(now, last)) < SETTLE_RAD:
+                    return
+                last = now
+        say('    the arm still moved after %.1f s: going on' % SETTLE_TIMEOUT_S)
     services, line_ok = line_checker(node, board['frame'])
     try:
         for name, c in (('/move_to_pose', to_pose), ('/move_cartesian', line)):
             if not c.wait_for_server(timeout_sec=10.0):
-                print('no %s: is braco_mission move_to_pose.launch.py running?' % name)
+                say('no %s: is braco_mission move_to_pose.launch.py running?' % name)
                 return 1
         if not all(c.wait_for_service(timeout_sec=10.0) for c in services):
-            print('no /compute_ik or /compute_cartesian_path: is MoveIt (move_group) running?')
+            say('no /compute_ik or /compute_cartesian_path: is MoveIt (move_group) running?')
             return 1
         gripper = gripper_mover(node)
         if gripper is None:
-            print('no gripper: neither /arm/set_gripper nor gripper_action_controller')
+            say('no gripper: neither /arm/set_gripper nor gripper_action_controller')
             return 1
 
-        def line_to(x, y, z, label):
+        def moved(result, label):
+            """Whether the arm got there; outside the tolerance counts (the ghost shows motion)."""
+            if result.success:
+                return True
+            if result.message.startswith('outside the tolerance'):
+                say('   %s: %s, going on' % (label, result.message))
+                return True
+            return False
+
+        def line_to(x, y, z, q, label):
             move = MoveCartesian.Goal()
             move.header.frame_id = board['frame']
-            w = Pose()   # orientation all 0: keep the tilt
+            move.min_fraction = 0.0   # 0: the whole line
+            w = Pose()
             w.position.x, w.position.y, w.position.z = x, y, z
+            # The tool orientation spelled out: the real arm stops ~2 deg off it, and a line
+            # that keeps the measured one often does not plan.
+            w.orientation.x, w.orientation.y, w.orientation.z, w.orientation.w = q
             move.waypoints.append(w)
-            return call(node, line, move, label)
+            # The real arm drifts a little while standing (the gripper closing): MoveIt then
+            # refuses the line before it moves ("start point deviates"). Plan it again.
+            for attempt in range(LINE_TRIES):
+                result = call(node, line, move, label)
+                if result is None or result.success \
+                        or not result.message.startswith('execution failed') \
+                        or attempt == LINE_TRIES - 1:
+                    return result
+                say('   %s: %s: again' % (label, result.message))
+                time.sleep(0.5)
 
         def visit(name, xyz):
             """Over the square, down, the gripper, up; '' when done, else why it stopped."""
@@ -457,7 +569,7 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                 q = tilted(board['orientation'], x, y, deg)
                 if not line_ok(low, top, q):
                     continue
-                print('   %s tilted %+d deg' % (name, deg))
+                say('   %s tilted %+d deg' % (name, deg))
                 goal = MoveToPose.Goal()
                 goal.target.header.frame_id = board['frame']
                 p = goal.target.pose
@@ -466,7 +578,7 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                 result = call(node, to_pose, goal, 'over the ' + name)
                 if result is None:
                     return 'goal refused'
-                if not result.success:
+                if not moved(result, 'over the ' + name):
                     if result.message.startswith('no plan'):
                         continue   # nothing moved: the next tilt
                     return 'over the square: ' + result.message
@@ -474,35 +586,110 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                     why = gripper(1.0)
                     if why:
                         return 'open the gripper: ' + why
-                result = line_to(x, y, low[2], 'down')
+                result = line_to(x, y, low[2], q, 'down')
                 if result is None:
                     return 'goal refused'
-                if not result.success:
+                if not moved(result, 'down'):
                     if 0.0 <= result.fraction < 0.999:
-                        print('   the line down does not plan from here: the next tilt')
+                        say('   down: %s: the next tilt' % result.message)
                         continue   # below min_fraction nothing moved
                     return 'down: ' + result.message
+                settled()   # the gripper only once the arm stands still at the bottom
                 why = gripper(GHOST_CLOSE if name == 'pick' else 1.0)
                 if why:
                     return 'the gripper: ' + why
-                result = line_to(x, y, top[2], 'up')
-                if result is None or not result.success:
+                result = line_to(x, y, top[2], q, 'up')
+                if result is None or not moved(result, 'up'):
                     return 'up: ' + (result.message if result else 'goal refused')
                 return ''
             return 'no tilt of %s reaches it' % (list(TILTS_DEG),)
 
         for i, step in enumerate(steps, 1):
-            print('%d. %s (ghost) ...' % (i, step['what']))
+            say('%d. %s (ghost) ...' % (i, step['what']))
             for name in ('pick', 'place'):
                 why = visit(name, step[name])
                 if why:
-                    print('   %s: %s' % (name, why))
+                    say('   %s: %s' % (name, why))
                     return 1
-            print('   done')
+            say('   done')
         return 0
     finally:
         node.destroy_node()
+        if owner:
+            rclpy.try_shutdown()
+
+
+def serve(board_path):
+    """Run the /chess_move action server (braco_interfaces/ChessMove) until shut down."""
+    import threading
+
+    import rclpy
+    import yaml
+    from rclpy.action import ActionServer, GoalResponse
+    from rclpy.callback_groups import ReentrantCallbackGroup
+    from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+
+    from braco_interfaces.action import ChessMove
+
+    rclpy.init()
+    node = rclpy.create_node('chess_move_server')
+    busy = threading.Lock()   # one move at a time
+
+    def on_goal(request):
+        if busy.locked():
+            node.get_logger().warning('goal %r refused: a move runs' % request.move)
+            return GoalResponse.REJECT
+        return GoalResponse.ACCEPT
+
+    def execute(handle):
+        goal, result = handle.request, ChessMove.Result()
+        lines = []
+
+        def out(text):
+            text = text.strip()
+            lines.append(text)
+            node.get_logger().info(text)
+            handle.publish_feedback(ChessMove.Feedback(stage=text))
+
+        with busy:
+            OUTPUT[0] = out
+            try:
+                with open(board_path) as f:   # read again: an edit counts from the next goal
+                    board = parse_board(yaml.safe_load(f))
+                steps = plan(board, parse_move(goal.move, goal.captured or None))
+                for i, step in enumerate(steps, 1):
+                    out(format_step(i, step, board['frame']))
+                if goal.ghost:
+                    lift_m = goal.ghost_lift_m if goal.ghost_lift_m > 0.0 else GHOST_LIFT_M
+                    code = run_ghost(board, steps, board['approach_height_m'], lift_m)
+                else:
+                    code = run(board, steps, board['approach_height_m'])
+            except (OSError, ValueError, yaml.YAMLError) as e:   # refused before any motion
+                out('refused: %s' % e)
+                code = 1
+            finally:
+                OUTPUT[0] = print
+        result.success = code == 0
+        result.message = lines[-1] if lines else ''
+        if result.success:
+            handle.succeed()
+        else:
+            handle.abort()
+        return result
+
+    ActionServer(node, ChessMove, 'chess_move', execute_callback=execute, goal_callback=on_goal,
+                 callback_group=ReentrantCallbackGroup())
+    executor = MultiThreadedExecutor()   # its own: the moves spin the global one
+    executor.add_node(node)
+    node.get_logger().info('/chess_move ready, board %s' % board_path)
+    try:
+        executor.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.destroy_node()
         rclpy.try_shutdown()
+    return 0
 
 
 def default_board():
@@ -518,16 +705,23 @@ def main():
 
     parser = argparse.ArgumentParser(prog='chess_move', description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('move', help='[piece]<from>[x]<to>, e.g. d7d5, Ng8f6, d5xe4')
+    parser.add_argument('move', nargs='?', help='[piece]<from>[x]<to>, e.g. d7d5, Ng8f6, d5xe4')
     parser.add_argument('--captured', help='the taken piece of a capture: p n b r q k')
     parser.add_argument('--board', help='chessboard YAML (default: config/chessboard.yaml)')
     parser.add_argument('--dry-run', action='store_true', help='show the plan, move nothing')
     parser.add_argument('--yes', action='store_true', help='do not ask before moving the arm')
     parser.add_argument('--ghost', action='store_true',
-                        help='the motion only: no gripper, no grasp check (demonstration)')
+                        help='the motion and the gripper only, no grasp check (demonstration)')
     parser.add_argument('--ghost-lift-mm', type=float, default=GHOST_LIFT_M * 1000,
-                        help='--ghost: low point this far above the grasp height (default 10)')
+                        help='--ghost: low point this far above the grasp height (default %g)'
+                        % (GHOST_LIFT_M * 1000))
+    parser.add_argument('--serve', action='store_true',
+                        help='no move: serve the /chess_move action (braco_interfaces/ChessMove)')
     args = parser.parse_args(remove_ros_args(sys.argv)[1:])
+    if args.serve:
+        return serve(args.board or default_board())
+    if args.move is None:
+        parser.error('a move, or --serve')
     try:
         with open(args.board or default_board()) as f:
             board = parse_board(yaml.safe_load(f))
