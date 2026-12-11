@@ -351,11 +351,9 @@ Follow [safety.md §9](../../../docs/guides/safety.md#9-first-moveit-2-motion-on
 model, the system clock and `use_control`: it takes the control as `mission` before each goal and turns
 `braco_hardware` and `arm_controller` back on if they are off.
 
-From a PC instead, `make moveit` for `move_group` (not while the Pi's runs), then this node, on the arm's domain:
-
-```bash
-make run CMD='ROS_DOMAIN_ID=22 ros2 launch braco_mission move_to_pose.launch.py real:=true'
-```
+Not from a PC: MoveIt on the real arm runs only on the Pi (`make moveit` refuses). `mission` waits for the Jetson's
+`/joint_states` before it starts, so the two boards come up in any order. If `move_group` or this node exits, the
+`mission` container stops.
 
 Goals as below, with `ROS_DOMAIN_ID=22` (on the Pi, `make run CMD='ros2 action send_goal ...'`). Start with a small move
 near `park`.
@@ -514,6 +512,7 @@ camera fitted with the fingers closed, the tool pointing down (tilted by up to a
 | `include/braco_mission/moveit_motion_group.hpp`, `src/moveit_motion_group.cpp` | `MotionGroup` with MoveIt 2 (`MoveGroupInterface`, `computeCartesianPath`, TOTG) |
 | `src/move_to_pose.cpp` | `main()` only |
 | `launch/move_to_pose.launch.py` | The node with the MoveIt config of the Gazebo arm, or of the real arm with `real:=true`, and the workspace file |
+| `launch/mission.launch.py` | The Pi's `mission` container: waits for the arm's `/joint_states`, then `braco_moveit_config`'s `real.launch.py` (no RViz) and this node with `real:=true`; either exiting ends it |
 | `config/workspace.yaml` | The named spots and objects of pick-and-place goals |
 | `scripts/draw_line.py` | Draw one straight line and plot the executed `tcp` path |
 | `scripts/run_goal_set.py`, `config/goal_set.yaml` | Run the fixed goal set and report the pose error of every goal |
@@ -537,3 +536,5 @@ Gazebo.
 server, held, empty or not closed after a close, and no gripper value.
 `test/test_launch.py` builds `move_to_pose.launch.py` without starting it: one node for the simulation, one for the
 real arm (`real:=true`: real-arm model, `use_control`), the `gripper` and the `workspace_file` each one gets.
+`test/test_mission_launch.py` builds `mission.launch.py` the same way: only the wait for the arm at start, the two
+includes after it, a shutdown if the wait ends without the arm or `move_to_pose` exits.

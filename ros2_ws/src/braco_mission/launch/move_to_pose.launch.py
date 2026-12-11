@@ -20,10 +20,8 @@ SIM_MOVEIT=true), then:
 
   ros2 launch braco_mission move_to_pose.launch.py
 
-Real arm: the Jetson runs the arm (make up) and the PC runs move_group (make moveit), then on
-the PC, on the arm's domain:
-
-  ROS_DOMAIN_ID=22 ros2 launch braco_mission move_to_pose.launch.py real:=true
+Real arm: the Jetson runs the arm (make up there) and the Pi runs move_group and this launch
+with real:=true, both from mission.launch.py in its mission container (make up on the Pi).
 
 The node gets the same robot model and MoveIt config as move_group (sim.launch.py or
 real.launch.py), so the plans match. real:=true also sets use_control (ADR-0004: take the control
@@ -110,7 +108,7 @@ def generate_launch_description():
     real_config = moveit_config({'real_arm': 'true'})
     return LaunchDescription([
         DeclareLaunchArgument('real', default_value='false',
-                              description='true: the real arm (make moveit), false: simulation'),
+                              description='true: the real arm (from the Pi), false: simulation'),
         DeclareLaunchArgument('velocity_scaling', default_value='0.1',
                               description='MoveIt velocity scaling (ADR-0004: <= 0.1 on the arm)'),
         DeclareLaunchArgument('position_tolerance_m', default_value='0.005',
