@@ -1,0 +1,228 @@
+# Copyright 2026 SEA:ME Team 2
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""The board, the moves and the plan of scripts/chess_move.py: no ROS graph, no arm."""
+
+import copy
+import importlib.util
+import math
+import os
+
+import pytest
+import yaml
+
+PACKAGE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(PACKAGE, 'scripts', 'chess_move.py')
+BOARD = os.path.join(PACKAGE, 'config', 'chessboard.yaml')
+_spec = importlib.util.spec_from_file_location('chess_move', SCRIPT)
+chess_move = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(chess_move)
+
+# A synthetic board: 25 mm squares, turned 30 deg about z, a1's centre at (0.2, -0.1, -0.05)
+ANGLE = math.radians(30)
+SQUARE = 0.025
+
+
+def synthetic(file, rank):
+    dx, dy = file * SQUARE, rank * SQUARE
+    return [0.2 + dx * math.cos(ANGLE) - dy * math.sin(ANGLE),
+            -0.1 + dx * math.sin(ANGLE) + dy * math.cos(ANGLE), -0.05]
+
+
+VALID = {
+    'frame': 'base_link',
+    'orientation': [1.0, 0.0, 0.0, 0.0],
+    'corners': {'a1': synthetic(0, 0), 'h1': synthetic(7, 0),
+                'a8': synthetic(0, 7), 'h8': synthetic(7, 7)},
+    'approach_height_m': 0.06,
+    'pieces': {p: {'grasp_height_m': 0.01 * (i + 1)} for i, p in enumerate('pnbrqk')},
+    'discard': [0.1, 0.2, -0.03],
+}
+
+
+def board(**changes):
+    data = copy.deepcopy(VALID)
+    data.update(changes)
+    return chess_move.parse_board(data)
+
+
+def close(a, b, tol=1e-9):
+    return all(abs(x - y) < tol for x, y in zip(a, b))
+
+
+# ---- squares ------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('name,index', [('a1', (0, 0)), ('h8', (7, 7)), ('e4', (4, 3)),
+                                        ('d7', (3, 6))])
+def test_square_name_and_index_round_trip(name, index):
+    assert chess_move.parse_square(name) == index
+    assert chess_move.square_name(*index) == name
+
+
+@pytest.mark.parametrize('bad', ['', 'a', 'a0', 'a9', 'i1', 'A1', 'e44', None, 42])
+def test_unknown_square_names_are_rejected(bad):
+    with pytest.raises(ValueError):
+        chess_move.parse_square(bad)
+
+
+@pytest.mark.parametrize('index', [(-1, 0), (8, 0), (0, 8)])
+def test_index_out_of_the_board_is_rejected(index):
+    with pytest.raises(ValueError):
+        chess_move.square_name(*index)
+    with pytest.raises(ValueError):
+        chess_move.square_centre(board(), index)
+
+
+def test_every_square_of_a_turned_board_is_found():
+    b = board()
+    for f in range(8):
+        for r in range(8):
+            assert close(chess_move.square_centre(b, (f, r)), synthetic(f, r))
+
+
+def test_the_matrix_is_file_then_rank():
+    m = chess_move.matrix(board())
+    assert len(m) == 8 and all(len(col) == 8 for col in m)
+    assert close(m[4][3], chess_move.square_centre(board(), 'e4'))
+
+
+def test_the_package_board_meets_its_check_squares():
+    with open(BOARD) as f:
+        data = yaml.safe_load(f)
+    b = chess_move.parse_board(data)
+    assert b['frame'] == 'base_link'
+    for name, measured in data['checks'].items():
+        x, y, _ = chess_move.square_centre(b, name)
+        assert math.hypot(measured[0] - x, measured[1] - y) < 0.005, name
+
+
+# ---- the board file -----------------------------------------------------------------------
+
+@pytest.mark.parametrize('key', ['frame', 'corners', 'orientation', 'approach_height_m', 'pieces'])
+def test_a_missing_key_is_refused(key):
+    data = copy.deepcopy(VALID)
+    del data[key]
+    with pytest.raises(ValueError, match=key):
+        chess_move.parse_board(data)
+
+
+@pytest.mark.parametrize('changes', [
+    {'corners': {'a1': [0, 0, 0], 'h1': [0, 0, 0], 'a8': [0, 0, 0]}},
+    {'corners': dict(VALID['corners'], a1=[0, 0])},
+    {'orientation': [0, 0, 0]},
+    {'orientation': [0, 0, 0, 0]},
+    {'approach_height_m': 0},
+    {'pieces': {'p': {'grasp_height_m': 0.01}}},
+    {'pieces': dict(VALID['pieces'], k={'grasp_height_m': -0.01})},
+    {'pieces': dict(VALID['pieces'], k=None)},
+    {'discard': [0.1, 0.2]},
+])
+def test_a_bad_board_is_refused(changes):
+    with pytest.raises(ValueError):
+        board(**changes)
+
+
+def test_not_a_mapping_is_refused():
+    with pytest.raises(ValueError):
+        chess_move.parse_board([1, 2])
+
+
+# ---- moves --------------------------------------------------------------------------------
+
+def test_a_plain_move_defaults_to_a_pawn():
+    assert chess_move.parse_move('d7d5') == {
+        'piece': 'p', 'from': 'd7', 'to': 'd5', 'capture': False, 'captured': None}
+
+
+def test_a_piece_and_a_capture():
+    m = chess_move.parse_move('Nf6xE4', captured='P')
+    assert (m['piece'], m['from'], m['to'], m['capture'], m['captured']) == \
+        ('n', 'f6', 'e4', True, 'p')
+
+
+@pytest.mark.parametrize('text,captured', [
+    ('d7', None), ('d7d9', None), ('xd7d5', None), ('d7-d5', None), ('Zd7d5', None),
+    ('d7d7', None), ('d5xe4', None), ('d7d5', 'p'), ('d5xe4', 'z'), (None, None)])
+def test_bad_moves_are_refused(text, captured):
+    with pytest.raises(ValueError):
+        chess_move.parse_move(text, captured)
+
+
+# ---- plan ---------------------------------------------------------------------------------
+
+def test_a_move_is_one_pick_and_place_at_the_piece_height():
+    b = board()
+    steps = chess_move.plan(b, chess_move.parse_move('Nb8c6'))
+    assert len(steps) == 1
+    height = b['pieces']['n']
+    assert close(steps[0]['pick'], [*synthetic(1, 7)[:2], synthetic(1, 7)[2] + height])
+    assert close(steps[0]['place'], [*synthetic(2, 5)[:2], synthetic(2, 5)[2] + height])
+
+
+def test_a_capture_clears_the_target_first():
+    b = board()
+    steps = chess_move.plan(b, chess_move.parse_move('d5xe4', captured='q'))
+    assert len(steps) == 2
+    assert close(steps[0]['pick'], [*synthetic(4, 3)[:2], synthetic(4, 3)[2] + b['pieces']['q']])
+    assert close(steps[0]['place'], VALID['discard'])
+    assert close(steps[1]['place'], [*synthetic(4, 3)[:2], synthetic(4, 3)[2] + b['pieces']['p']])
+    assert 'e4' in chess_move.format_step(1, steps[0], b['frame'])
+
+
+def test_a_capture_without_a_discard_spot_is_refused():
+    with pytest.raises(ValueError, match='discard'):
+        chess_move.plan(board(discard=None), chess_move.parse_move('d5xe4', captured='p'))
+
+
+# ---- tilt ---------------------------------------------------------------------------------
+
+DOWN = [1.0, 0.0, 0.0, 0.0]   # the tcp pointing down
+
+
+def tool_axis(q):
+    """Return the tool's z axis in the base frame for the quaternion q [x, y, z, w]."""
+    x, y, z, w = q
+    return [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)]
+
+
+def test_no_tilt_keeps_the_orientation():
+    assert close(chess_move.tilted(DOWN, 0.2, 0.05, 0), DOWN)
+
+
+@pytest.mark.parametrize('x, y', [(0.2, 0.0), (0.1, -0.1), (0.0, 0.15)])
+def test_a_positive_tilt_moves_the_tip_towards_the_base(x, y):
+    axis = tool_axis(chess_move.tilted(DOWN, x, y, 20))
+    radial = [x / math.hypot(x, y), y / math.hypot(x, y)]
+    assert math.isclose(axis[2], -math.cos(math.radians(20)), abs_tol=1e-9)   # still mostly down
+    assert math.isclose(axis[0] * radial[0] + axis[1] * radial[1],
+                        -math.sin(math.radians(20)), abs_tol=1e-9)             # tip inwards
+    assert math.isclose(axis[0] * -radial[1] + axis[1] * radial[0], 0.0, abs_tol=1e-9)
+
+
+def test_the_first_tilt_with_a_plannable_line_wins():
+    asked = []
+
+    def line_ok(low, top, q):
+        asked.append((low, top))
+        return q != DOWN   # straight down has no line; +10 deg has one
+
+    deg, q = chess_move.choose_tilt(line_ok, DOWN, [0.15, 0.0, 0.0], 0.06)
+    assert deg == 10
+    assert close(q, chess_move.tilted(DOWN, 0.15, 0.0, 10))
+    low, top = asked[0]
+    assert close(low, [0.15, 0.0, 0.0]) and close(top, [0.15, 0.0, 0.06])
+
+
+def test_no_plannable_tilt_gives_none():
+    assert chess_move.choose_tilt(lambda low, top, q: False, DOWN, [0.3, 0.0, 0.0], 0.06) is None
