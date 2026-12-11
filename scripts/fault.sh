@@ -14,7 +14,8 @@
 # docs/guides/safety.md section 10.
 #
 # FAULT_EXEC         command prefix that runs a command inside the system container (set by `make fault`)
-# FAULT_WEB_RESTART  command that starts the web page again after section 2 (set by `make fault`)
+# FAULT_WEB_RESTART  command that starts the web page again after section 2 (set by `make fault`); empty where the
+#                    page does not run (the Jetson), and section 2 is then skipped
 # FAULT_WEB_PORT     the page's port on this machine (set by `make fault`)
 
 set -u
@@ -230,7 +231,9 @@ fi
 want 2 && say "2. The web page dies mid-move"
 if ! want 2; then
   :
-elif [[ -z $WEB_RESTART ]] || ! curl -fsS -m 2 -o /dev/null "http://localhost:$WEB_PORT/api/status" 2>/dev/null; then
+elif [[ -z $WEB_RESTART ]]; then
+  record SKIP "page killed mid-move: the page runs on the Raspberry Pi, not on this machine"
+elif ! curl -fsS -m 2 -o /dev/null "http://localhost:$WEB_PORT/api/status" 2>/dev/null; then
   record SKIP "page killed mid-move: the page is not running (make web)"
 elif ask "Start a slow move of one joint on the page now (http://<jetson-ip>:8000). Is it moving?"; then
   watch_start page 8

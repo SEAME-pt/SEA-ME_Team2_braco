@@ -328,15 +328,19 @@ make run CMD='ros2 action send_goal --feedback /pick_and_place braco_interfaces/
 ## Run it on the real arm
 
 Follow [safety.md §9](../../../docs/guides/safety.md#9-first-moveit-2-motion-on-the-real-arm). The Jetson runs the arm
-(`make up`), the PC runs `move_group` (`make moveit`, after the domain check) and this node, on the arm's domain.
-`real:=true` gives it the real arm's model, the system clock and `use_control`: it takes the control as `mission`
-before each goal and turns `braco_hardware` and `arm_controller` back on if they are off.
+(`make up`). On the Raspberry Pi, `make up` starts `move_group` (after the domain check) and this node with
+`real:=true`, through `launch/mission.launch.py`, in the `mission` container. `real:=true` gives it the real arm's
+model, the system clock and `use_control`: it takes the control as `mission` before each goal and turns
+`braco_hardware` and `arm_controller` back on if they are off.
+
+From a PC instead, `make moveit` for `move_group` (not while the Pi's runs), then this node, on the arm's domain:
 
 ```bash
 make run CMD='ROS_DOMAIN_ID=22 ros2 launch braco_mission move_to_pose.launch.py real:=true'
 ```
 
-Goals as below, with `ROS_DOMAIN_ID=22`. Start with a small move near `park`.
+Goals as below, with `ROS_DOMAIN_ID=22` (on the Pi, `make run CMD='ros2 action send_goal ...'`). Start with a small move
+near `park`.
 
 ## Run it on the Gazebo arm
 

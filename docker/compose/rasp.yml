@@ -1,0 +1,9 @@
+# Override for the Raspberry Pi: its ROS 2 traffic (Fast DDS) goes only over the cable to the Jetson.
+# config/fastdds-pi-cable.xml allows only eth0 (plus shared memory between the Pi's own containers), so
+# nothing goes out on the Wi-Fi. The repository is mounted at /opt/braco in every container.
+# Enable in .env on the Pi:  COMPOSE_FILE=compose.yml:compose/rasp.yml
+services:
+  dev: &cable-only
+    environment:
+      FASTDDS_DEFAULT_PROFILES_FILE: /opt/braco/docker/config/fastdds-pi-cable.xml
+  mission: *cable-only

@@ -4,14 +4,14 @@ Ubuntu 26.04 + ROS 2 Lyrical for the myCobot 280 Jetson Nano, in Docker.
 
 ## 1. Overview
 
-- **Each machine has two containers:** `dev` for the tools, and the braco system (`real` on the Jetson, `sim` on
-  the PC).
-- **One `Dockerfile`, four stages:** `base` (ROS 2, ros2_control, pymycobot), then `pc` and `jetson` built on top
-  of it. So ROS is the same on both machines. `ci` is `base` plus the CI-only tools and headless MoveIt 2, for the
+- **Each machine has two containers:** `dev` for the tools, and the braco system (`real` on the Jetson, `mission` on
+  the Raspberry Pi, `sim` on the PC).
+- **One `Dockerfile`, five stages:** `base` (ROS 2, ros2_control, pymycobot), then `pc`, `jetson` and `rasp` built on
+  top of it. So ROS is the same on every machine. `ci` is `base` plus the CI-only tools and headless MoveIt 2, for the
   CI jobs.
 - **On each machine, `dev` and the system use the same image.** The system runs what `dev` built in `ros2_ws`.
-- **`COMPOSE_PROFILES` in `docker/.env` says which machine this is** (`pc` or `jetson`). It turns on `sim` or `real`
-  and picks the image of `dev`.
+- **`COMPOSE_PROFILES` in `docker/.env` says which machine this is** (`pc`, `jetson` or `rasp`). It turns on `sim`,
+  `real` or `mission` and picks the image of `dev`.
 - **The machines talk over DDS** (ROS 2), on the host network, with the same RMW.
 - **The Jetson also runs a CI runner**, `jetson-braco`, as the user `gh-runner`, outside these containers. Its manual
   `hil` job only reads (`docker ps`, `ls -l /dev/ttyTHS1`) and never starts or stops `real`:
@@ -22,16 +22,19 @@ Ubuntu 26.04 + ROS 2 Lyrical for the myCobot 280 Jetson Nano, in Docker.
 | `dev` | PC | `braco-image/pc` | Your tools: shell, build, tests, RViz2, MoveIt 2, Gazebo, PlotJuggler 4. `make web` runs the page here | Yes |
 | `dev` | Jetson | `braco-image/jetson` | Build and tools | No: one throw-away container per command |
 | `sim` | PC | `braco-image/pc` | The simulated arm (Gazebo). Only with `make up SIM=1` | While the simulation runs |
-| `real` | Jetson | `braco-image/jetson` | The real arm (driver, temperatures, joystick, camera, `ros2_control_node` with `arm_controller`) and the page (`make web`) | Yes |
+| `real` | Jetson | `braco-image/jetson` | The real arm (driver, temperatures, joystick, camera, `ros2_control_node` with `arm_controller`). No page: it runs on the Pi | Yes |
+| `dev` | Raspberry Pi | `braco-image/rasp` | Build and tools | No: one throw-away container per command |
+| `mission` | Raspberry Pi | `braco-image/rasp` | MoveIt 2 (`move_group`, no RViz) and the mission node (`move_to_pose`) for the real arm, and the page (`make web`). No devices: it reaches the Jetson over the cable | Yes |
 
 ## 2. Files
 
 | Path | What it is |
 |---|---|
 | `Makefile`, `mk/*.mk` (repo root) | Every command. Paths are defined once in `mk/config.mk` |
-| `docker/compose.yml` | The services `dev`, `real`, `sim` |
+| `docker/compose.yml` | The services `dev`, `real`, `mission`, `sim` |
 | `docker/compose/nvidia.yml`, `dri.yml` | GPU overrides for the PC |
-| `docker/Dockerfile` | Stages `base`, `jetson`, `pc`, `ci` |
+| `docker/compose/rasp.yml` | The Raspberry Pi's override: `dev` and `mission` use `config/fastdds-pi-cable.xml`, so ROS 2 goes only over the cable. `make` adds it on the Pi by itself |
+| `docker/Dockerfile` | Stages `base`, `jetson`, `rasp`, `pc`, `ci` |
 | `docker/.env.example` | Copied to `docker/.env` by `make setup` |
 | `docker/config/` | `colcon-defaults.yaml`; `team-domains.tsv`: each teammate's ROS domain ([section 6](#6-the-sim-container-pc)); `fastdds-pi-cable.xml`: the Raspberry Pi's DDS only over the cable to the Jetson ([network.md](../docs/hardware/network.md#ros-2-across-the-machines)) |
 | `docker/scripts/` | Entrypoint, environment, smoke test, installers; `team-domain.sh` (used by `make setup` and `make lint`) |
@@ -92,7 +95,7 @@ docker compose exec dev bash            # ROS ready
 
 | Option | What it does |
 |---|---|
-| `ROLE=pc` / `ROLE=jetson` | Forces the machine (normally read from `.env`, or detected) |
+| `ROLE=pc` / `ROLE=jetson` / `ROLE=rasp` | Forces the machine (normally read from `.env`, or detected) |
 | `GPU=dri` | Intel/AMD graphics on the PC (default: NVIDIA, `compose/nvidia.yml`) |
 | `GPU=none` | No GPU on the PC. `COMPOSE_FILE` in `.env` sets the GPU permanently |
 | `FORCE=1` | Skips the "are you sure?" of `re` and `fclean` |
@@ -106,7 +109,7 @@ docker compose exec dev bash            # ROS ready
   other machine's image.
 - `make fclean`: removes **every** Docker container, image, volume and network on the machine, **other projects'
   too**, and `docker/.env`. Rebuilds nothing: the next `make setup` or `make up` creates `docker/.env` again and asks
-  dev or jetson.
+  dev, jetson or rasp.
 **The Jetson**
 
 - **It never simulates:** no Gazebo, MoveIt or RViz in its image.
@@ -116,6 +119,18 @@ docker compose exec dev bash            # ROS ready
   - Never make `braco_bringup` depend on a simulation package, or the Jetson builds it too.
 - **It builds slowly on purpose** (4 GB of RAM): one package at a time, 2 compiler jobs, `Release`, no tests (they run
   on the PC and in CI), ccache max 1 GB (`CCACHE_MAXSIZE`).
+
+**The Raspberry Pi**
+
+- **It plans and runs the mission, the Jetson drives the arm.** `make up` starts `mission`: `move_group` (no RViz)
+  and `move_to_pose` on the real arm (`braco_mission`'s `mission.launch.py`). `make web` adds the page to it.
+- **It is detected:** arm64 and "Raspberry Pi" in `/proc/device-tree/model` give `ROLE=rasp`, so `make setup` offers
+  it by itself. `make doctor` also checks that `eth0`, the cable to the Jetson, has an address.
+- **ROS 2 goes only over the cable:** `make` always adds `compose/rasp.yml`, and `make setup` writes the same
+  `COMPOSE_FILE` in its `docker/.env` for a `docker compose` run by hand.
+- **It builds only what it runs:** `braco_mission` and its dependencies (`braco_moveit_config`, `braco_workcell`,
+  `braco_description`, `braco_interfaces`), `Release`, no tests.
+- **The arm commands stay on the Jetson:** `make zero`, `park`, `rest`, `resume`, `temps` refuse to run on the Pi.
 
 ## 5. The `real` container (Jetson)
 
@@ -143,9 +158,9 @@ docker compose exec dev bash            # ROS ready
   `make zero`, `make temps`; for a script of your own, `make down` first.
 - **Emergency stop:** software, not wired. STOP from the page or the terminal stops the arm and keeps it stopped
   until `make resume` ([ADR-0005](../docs/decisions/ADR-0005-stop-latch.md), [safety.md §6](../docs/guides/safety.md#6-stopping-the-arm)).
-- **The web page** (`make web`) runs here, from the repo mounted read-only at `/opt/braco`.
+- **No web page here:** it runs on the Raspberry Pi (`mission`), so `make web` refuses on the Jetson.
   See [web/README.md](../web/README.md).
-- **Inspect:** `make run CMD='ros2 node list'`, `make logs S=arm_driver`, `make logs S=web`.
+- **Inspect:** `make run CMD='ros2 node list'`, `make logs S=arm_driver`.
 
 ## 6. The `sim` container (PC)
 
@@ -212,15 +227,15 @@ plotjuggler4
 - `docker/tests/` is mounted read-only: edit the script on the host, no rebuild.
 - A talker started without a terminal keeps running: `make restart` or `make down` stops it.
 
-## 8. How both machines stay the same
+## 8. How the machines stay the same
 
 | Piece | How |
 |---|---|
-| OS | Both images start from `ubuntu:26.04` |
-| ROS | One `base` stage: the same ROS 2 Lyrical, ros2_control and pymycobot for both |
+| OS | Every image starts from `ubuntu:26.04` |
+| ROS | One `base` stage: the same ROS 2 Lyrical, ros2_control and pymycobot for every machine |
 | ROS apt source | `ros2-apt-source` pinned to 1.3.0 (`ROS_APT_SOURCE_VERSION=latest` to resolve it at build time) |
 | Gazebo | Only through `ros-lyrical-ros-gz` (Gazebo Jetty). Never `apt install gz-*` by hand |
-| RMW / DDS | `ROS_DOMAIN_ID` and `RMW_IMPLEMENTATION` from `.env`, the same on both machines. Default Fast DDS; Cyclone installed too |
+| RMW / DDS | `ROS_DOMAIN_ID` and `RMW_IMPLEMENTATION` from `.env`, the same on every machine. Default Fast DDS; Cyclone installed too |
 | Network | `network_mode: host` + `ipc: host`. With a firewall, allow UDP between the machines |
 | Images | Built locally, never pulled (`pull_policy: never`). `make up` builds a missing one; `make image` rebuilds it |
 | Build flags | Same `colcon-defaults.yaml` (symlink-install, RelWithDebInfo, ccache); the Jetson adds its limits |

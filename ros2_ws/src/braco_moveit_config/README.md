@@ -5,9 +5,10 @@ the lab bench), plans for the group `arm`
 (joint1..joint6, for the tool tip `tcp`) within the same joint limits as the rest of the stack, and sends the plans
 to `arm_controller`.
 
-`move_group` runs on the PC and reaches the arm on the Jetson through DDS: the Jetson builds only what the real arm
-needs, without MoveIt 2 ([architecture.md](../../../docs/architecture/architecture.md#6-packages)). On the PC it uses
-~220 MB ([resources.md](../../../docs/architecture/resources.md#per-process)).
+On the real arm `move_group` runs on the Raspberry Pi (the `mission` container), or on a PC with `make moveit`, and
+reaches the arm on the Jetson through DDS: the Jetson builds only what the real arm needs, without MoveIt 2
+([architecture.md](../../../docs/architecture/architecture.md#6-packages)). Its memory and CPU:
+[resources.md](../../../docs/architecture/resources.md#per-process).
 
 ## Contents
 
@@ -85,7 +86,10 @@ FAIL the launch shuts down before `move_group` starts.
 
 Read [safety.md §9](../../../docs/guides/safety.md#9-first-moveit-2-motion-on-the-real-arm) first. The Jetson runs the
 arm (`make up`: `arm_driver`, `braco_hardware`, `arm_controller`). Its image has no MoveIt, so `move_group` runs on the
-PC, on the arm's domain (22):
+Raspberry Pi, on the arm's domain (22): there `make up` starts it, without RViz, together with `move_to_pose`
+(`braco_mission`'s `mission.launch.py`, in the `mission` container).
+
+From a PC instead, for RViz (not while the Pi's `move_group` runs: two of them would answer the same goals):
 
 ```bash
 make moveit              # domain check, then move_group + RViz (Ctrl+C ends it)

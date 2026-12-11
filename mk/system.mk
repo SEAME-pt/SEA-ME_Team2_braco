@@ -23,11 +23,11 @@ BUILD_STAMP := $(WS_DIR)/build/.braco-built
 # Left by a build that ran while the system was up, so `up` knows to restart it.
 REBUILT     := $(WS_DIR)/build/.braco-rebuilt
 
-.PHONY: up down restart status logs web web-stop _checks _image _dev_up _xhost _park
+.PHONY: up down restart status logs web web-stop _checks _image _dev_up _xhost _park _web_here
 
 ##@ System (the real arm on the Jetson, the simulation on the PC)
 
-up: _image | $(WS_DIRS) ## Turn on: Jetson the arm (real); PC only dev, SIM=1 also the simulation. No web page (make web). Builds only if needed
+up: _image | $(WS_DIRS) ## Turn on: Jetson the arm (real); Pi MoveIt + mission (mission); PC only dev, SIM=1 also the simulation. No web page (make web). Builds only if needed
 	@$(MAKE) -s --no-print-directory $(BUILD_STAMP)
 	@was_up=$(if $(UP_SYSTEM),$$($(COMPOSE) ps -q --status running $(UP_SYSTEM) 2>/dev/null)); \
 	had_web=$$(curl -fsS -m 2 -o /dev/null http://localhost:$(WEB_PORT)/api/status 2>/dev/null && echo 1); \
@@ -61,6 +61,7 @@ status: _role ## Containers, CPU/RAM per container, the arm as the page sees it 
 # On the PC without `sim` the log is dev's (where the page runs).
 LOGS_web := uvicorn|web:|braco|Application|HTTP
 logs: _role ## Follow the system's log (S=web, S=arm_driver, S=temperature_monitor, S=joystick_teleop, S=camera, any pattern)
+	@if [ "$(S)" = web ] && [ -z "$(WEB_CONTAINER)" ]; then echo "$(NO_WEB_HERE)" >&2; exit 1; fi
 	@svc=$(SYSTEM); if [ "$(S)" = web ]; then svc=$(WEB_CONTAINER); \
 	elif [ "$(ROLE)" = pc ] && [ -z "$$($(COMPOSE) ps -q --status running $(SYSTEM) 2>/dev/null)" ]; then svc=$(DEV); fi; \
 	if [ -n "$(S)" ]; then \
@@ -69,18 +70,23 @@ logs: _role ## Follow the system's log (S=web, S=arm_driver, S=temperature_monit
 
 ##@ Web page (separate from make up)
 
-# The page runs inside the machine's running container: `real` on the Jetson (ARM_SOURCE=ros, the real arm), `dev` on
+# The page runs inside the machine's running container: `mission` on the Pi (ARM_SOURCE=ros, the real arm), `dev` on
 # the PC (ARM_SOURCE=gazebo: the simulation, make up SIM=1 or gazebo.launch.py in a dev shell). web/restart.sh starts it
 # (or replaces a running one: after a change in web/, make web again). It stops with the container (make down).
 # MOCK=1: synthetic arm data instead (no arm, no Gazebo needed), for working on the page itself.
-web: _role ## Start (or restart) the web page in the running container (Jetson: real, PC: dev, on Gazebo); MOCK=1: mock arm data
+# The Jetson has no page: the Pi serves the real arm's.
+NO_WEB_HERE := the page runs on the Raspberry Pi, not on the Jetson: make web there
+_web_here: _role
+	@[ -n "$(WEB_CONTAINER)" ] || { echo "$(NO_WEB_HERE)" >&2; exit 1; }
+
+web: _web_here ## Start (or restart) the web page in the running container (Pi: mission, PC: dev, on Gazebo); MOCK=1: mock arm data
 	@[ -n "$$($(COMPOSE) ps -q --status running $(WEB_CONTAINER) 2>/dev/null)" ] || { \
 	  echo "$(WEB_CONTAINER) is not running: make up first"; $(MAKE) --no-print-directory up || exit 1; }
 	@$(COMPOSE) exec -T -e ARM_SOURCE=$(WEB_SOURCE) $(if $(filter 1,$(MOCK)),-e ARM_MOCK=1) $(WEB_CONTAINER) \
 	  ros_entrypoint.sh bash /opt/braco/web/restart.sh
 	@WEB_PORT=$(WEB_PORT) sh -c "$$WEB_WAIT_SH"
 
-web-stop: _role ## Stop the web page (the container and the arm keep running)
+web-stop: _web_here ## Stop the web page (the container and the arm keep running)
 	@[ -z "$$($(COMPOSE) ps -q --status running $(WEB_CONTAINER) 2>/dev/null)" ] || \
 	  $(COMPOSE) exec -T $(WEB_CONTAINER) bash /opt/braco/web/restart.sh stop
 
@@ -151,7 +157,10 @@ while [ "$$t" -lt 30 ]; do
 done
 [ -n "$$body" ] || { echo "the page does not answer on port $$WEB_PORT. See: make logs S=web" >&2; exit 1; }
 if printf '%s' "$$body" | grep -q '"connected": *true'; then state="sees the arm"; else state="not connected to the arm yet"; fi
-ip=$$(hostname -I 2>/dev/null | awk '{print $$1}')
+# The address of the interface the default route uses (the lab network: Wi-Fi on the Pi, not the cable to the
+# Jetson); `ip route get` only asks the routing table, nothing is sent. Else the first address of the host.
+ip=$$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($$i == "src") {print $$(i+1); exit}}')
+ip=$${ip:-$$(hostname -I 2>/dev/null | awk '{print $$1}')}
 echo "web page: http://$${ip:-localhost}:$$WEB_PORT   ($$state; make web-stop stops it)"
 endef
 export WEB_WAIT_SH

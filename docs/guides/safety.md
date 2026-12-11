@@ -171,10 +171,11 @@ Before running it: section 9.1 (area, induction, arm at zero), one person on the
 
 | Fault | Expected result | Bound on the time to stop | Covered by | Real arm |
 |---|---|---|---|---|
-| Client killed mid-move (`web` stream, page server) | Watchdog stops the arm | 550 ms (300 ms watchdog, one serial pass, ~150 ms for the Atom to stop the servo, one sample) | `make fault` §1-2, gtest `WatchdogStopsOnceWhenCommandsStop` | 480 ms (§1); page server not rehearsed |
+| Client killed mid-move (`web` stream, page server) | Watchdog stops the arm | 550 ms (300 ms watchdog, one serial pass, ~150 ms for the Atom to stop the servo, one sample) | `make fault` §1-2, gtest `WatchdogStopsOnceWhenCommandsStop` | 480 ms (§1); page server not rehearsed: it runs on the Pi, and `make fault` (on the Jetson) skips §2 |
 | Mission client (`move_group`) killed mid-trajectory | The goal runs to its end in `arm_controller` on the Jetson, then the arm holds | end of the goal | `make fault` §5 | goal ran to its end, still after 2509 ms |
 | `ros2_control_node` killed mid-trajectory | `write()` stops, the arm stops at its last setpoint, the watchdog stops it | 550 ms | `make fault` §7 | 112 ms |
-| Network PC-Jetson cut mid-move | Page moves and goals run on the Jetson: the move ends there. A STOP from a terminal on the Jetson works | end of the move | `make fault` §6 (by hand) | stream from the PC: STOP from the Jetson, still after 218 ms |
+| Network PC-Jetson cut mid-move | Page moves and goals run on the Jetson: the move ends there. A STOP from a terminal on the Jetson works | end of the move | `make fault` §6 (by hand) | stream from the PC: STOP from the Jetson, still after 218 ms (measured with the page on the Jetson) |
+| Cable Pi-Jetson cut mid-move | The page and the mission run on the Pi: their streams stop by the watchdog, a goal already on `arm_controller` ends on the Jetson | end of the move | not rehearsed yet | not rehearsed yet |
 | `arm_driver` killed (SIGKILL) | No stop sent: the arm finishes its last target and holds; the launch and the container stop | last target | `make fault` §8 (by eye: no feedback) | held its last target |
 | Serial link lost (cable inside the base) | STOP latched after 1 s without feedback (seen in ~1.3 s, 2.5 s at most), release refused until the link is back, stop sent again then | move in progress ends on the arm | gtests `FeedbackLoss…`, `DeadLink…`, `ClosedPort…`, `SerialLoss…` | not rehearsed: the cable is inside the base |
 | NaN angles from the owner | Dropped whole: no motion; the lease and the watchdog are not fed | no motion | `make fault` §3, gtests `NonFiniteAngles…` | no motion |
