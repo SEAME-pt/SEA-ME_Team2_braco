@@ -1,17 +1,18 @@
 # mk/system.mk - turn the braco system on and off: up down restart status logs, and the web page: web web-stop.
 #
 # `make up` is idempotent, every step is skipped when there is nothing to do:
-#   1. docker/.env          created if missing: asks once "dev or jetson" (any command does; make role asks again)
+#   1. docker/.env          created if missing: asks once "dev, jetson or rasp" (any command does; make role asks again)
 #   2. host checks          only problems are printed (make doctor shows everything)
 #   3. image                built only if missing (make image rebuilds it)
 #   4. colcon build         only when a file under ros2_ws/src changed since the last build
-#   5. start                Jetson: `real`. PC: `dev`, plus `sim` with SIM=1. The system is restarted if it was running
-#                           and step 4 rebuilt
+#   5. start                Jetson: `real`. Pi: `mission`. PC: `dev`, plus `sim` with SIM=1. The system is restarted if
+#                           it was running and step 4 rebuilt
 #   6. wait                 until the system is ready (UP_TIMEOUT seconds; not on a plain PC `make up`): /joint_states
 #                           on the Jetson and with SIM=1, move_group's /move_action on the Pi
-# The web page is separate: `make web` adds it to the running container (`real` on the Jetson, `dev` on the PC).
+# The web page is separate: `make web` adds it to the running container (`mission` on the Pi, `dev` on the PC).
 
-# Jetson: the driver and the servos. PC: Gazebo, the model and the controllers (first start loads the meshes).
+# Jetson: the driver and the servos. Pi: move_group, once the Jetson is up. PC: Gazebo, the model and the controllers
+# (first start loads the meshes).
 UP_TIMEOUT ?= 90
 XHOST      ?= 1
 PARK       ?= 1
@@ -26,7 +27,7 @@ REBUILT     := $(WS_DIR)/build/.braco-rebuilt
 
 .PHONY: up down restart status logs web web-stop _checks _image _dev_up _xhost _park _web_here
 
-##@ System (the real arm on the Jetson, the simulation on the PC)
+##@ System (the arm on the Jetson, MoveIt on the Pi, the simulation on the PC)
 
 up: _image | $(WS_DIRS) ## Turn on: Jetson the arm (real); Pi MoveIt + mission (mission); PC only dev, SIM=1 also the simulation. No web page (make web). Builds only if needed
 	@$(MAKE) -s --no-print-directory $(BUILD_STAMP)

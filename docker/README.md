@@ -2,6 +2,8 @@
 
 Ubuntu 26.04 + ROS 2 Lyrical for the myCobot 280 Jetson Nano, in Docker.
 
+Last checked against the code: **2026-12-11**.
+
 ## 1. Overview
 
 - **Each machine has two containers:** `dev` for the tools, and the braco system (`real` on the Jetson, `mission` on
@@ -41,7 +43,7 @@ Ubuntu 26.04 + ROS 2 Lyrical for the myCobot 280 Jetson Nano, in Docker.
 | `docker/tests/talker-listener.sh` | The ROS 2 network test (mounted read-only in `dev`) |
 | `docker/tests/team-domain-test.sh` | Tests `team-domain.sh` (run by `make lint`) |
 | `docker/tests/domain-check.sh`, `domain_check.py` | Before MoveIt: right domain, exactly one arm. `make domain-check [TARGET=sim]`, or in the MoveIt shell: `bash /opt/seame/tests/domain-check.sh --target real\|sim` |
-| `docker/systemd/braco.service` | Starts the system at boot on the Jetson (`make boot-on`) |
+| `docker/systemd/braco.service` | Starts the system at boot (`make boot-on`): `real` on the Jetson (parks before it stops), `mission` on the Raspberry Pi |
 | `ros2_ws/` | The workspace, mounted at `/ws` in every container (`src/` = packages, `bags/` = recordings) |
 
 - `make` creates `ros2_ws/src` and `ros2_ws/bags` **as your user**. If Docker created them, they would belong to root
@@ -86,7 +88,7 @@ docker compose exec dev bash            # ROS ready
 | System | `up` (`SIM=1` on the PC), `down` (`PARK=0`), `restart` (`PARK=0`), `status`, `logs` (`S=web`, `S=arm_driver`, any word) |
 | Web page | `web` (`MOCK=1`: fake arm data), `web-stop` |
 | Arm (Jetson) | `zero`, `park`, `rest`, `resume`, `temps`, `bench`, `fault` |
-| Development | `shell`, `run CMD='...'`, `build` (`COLCON_ARGS=...`), `test`, `sim-gui`, `gaze-gui`, `rviz-gui`, `camera-gui` (`SIM=1`), `moveit` (real arm; `RVIZ=false`, `WAIT=<s>`), `clean` |
+| Development | `shell`, `run CMD='...'`, `build` (`COLCON_ARGS=...`), `test`, `sim-gui`, `gaze-gui`, `rviz-gui`, `camera-gui` (`SIM=1`), `moveit` (refuses: says where MoveIt runs), `clean` |
 | Setup | `setup` (on the PC also your ROS domain, [section 6](#ros-domain-per-teammate)), `role`, `doctor`, `image` (`IMAGE_ARGS='--no-cache --pull'`), `boot-on`, `boot-off`, `jetson-image` (`NANO=user@host`), `re`, `fclean` |
 | Network | `net-test`, `net-talk`, `net-listen`, `domain-check` (before MoveIt; `TARGET=sim`, `WAIT=<s>`) |
 | CI | `ci`, `web-test`, `timing-test`, `ci-image`, `ci-ros`, `cppcheck`, `tidy`, `coverage`, `lint`, `format`, `format-check` ([CI guide](../docs/guides/ci.md)) |
@@ -124,6 +126,13 @@ docker compose exec dev bash            # ROS ready
 
 - **It plans and runs the mission, the Jetson drives the arm.** `make up` starts `mission`: `move_group` (no RViz)
   and `move_to_pose` on the real arm (`braco_mission`'s `mission.launch.py`). `make web` adds the page to it.
+- **Start it before or after the Jetson:** `mission` waits for `/joint_states` from the Jetson, with a log line every
+  10 s and no time limit, then runs the domain check. `make up` waits for `move_group` (`UP_TIMEOUT`), and if it
+  times out asks whether the Jetson is up. If `move_group` or `move_to_pose` exits, `mission` stops.
+- **At boot:** `make boot-on` installs `braco.service` for `mission`, with `compose/rasp.yml`. It never parks: the
+  arm commands stay on the Jetson.
+- **The only MoveIt on the real arm:** `make moveit` refuses on every machine, so no second `move_group` sends goals
+  to `arm_controller`.
 - **It is detected:** arm64 and "Raspberry Pi" in `/proc/device-tree/model` give `ROLE=rasp`, so `make setup` offers
   it by itself. `make doctor` also checks that `eth0`, the cable to the Jetson, has an address.
 - **ROS 2 goes only over the cable:** `make` always adds `compose/rasp.yml`, and `make setup` writes the same
@@ -175,7 +184,7 @@ docker compose exec dev bash            # ROS ready
 - **Windows, in the background:** `make sim-gui` opens Gazebo and RViz (only one: `make gaze-gui`, `make rviz-gui`). Or
   `SIM_GUI=true` in `.env` + `make restart SIM=1`: `sim` opens Gazebo itself.
 - **MoveIt:** `SIM_MOVEIT=true` (the default) also runs `move_group` in `sim`; `make rviz-gui` needs it. It starts
-  only after the domain check (`--target sim`) passes. On the real arm: `make moveit` (domain check `--target real`).
+  only after the domain check (`--target sim`) passes. On the real arm it runs on the Raspberry Pi (`mission`).
 - **Web page:** `make web` (runs in `dev`), http://localhost:8000.
 - Step by step: [Run it](../ros2_ws/src/braco_simulation/README.md#run-it).
 
