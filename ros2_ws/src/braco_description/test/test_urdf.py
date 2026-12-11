@@ -27,7 +27,7 @@ Processes braco.urdf.xacro and checks that
   * gazebo:=true controls exactly joint1..joint6, and the plain model has no ros2_control
   * real_arm:=true puts the braco_hardware plugin on exactly joint1..joint6
   * config/controllers.yaml: arm_controller drives joint1..joint6
-  * gazebo:=true has the wrist camera at camera_link, sized like the real camera
+  * gazebo:=true has the wrist camera at camera_link, sized like the real camera, its FOV measured
 """
 
 import math
@@ -281,9 +281,13 @@ def test_gazebo_wrist_camera_matches_the_real_camera():
     assert int(image.find('width').text) == real['width']
     assert int(image.find('height').text) == real['height']
     assert float(sensor.find('update_rate').text) == real['fps']
-    # The real camera's default camera_info uses the same field of view
+    # The measured field of view (braco_camera's calibration): 2 atan(w / 2 fx)
+    calibration = os.path.join(PACKAGE_DIR, '..', 'braco_camera', 'config', 'camera.yaml')
+    with open(calibration, encoding='utf-8') as f:
+        c = yaml.safe_load(f)
+    hfov = 2 * math.atan(c['image_width'] / (2 * c['camera_matrix']['data'][0]))
     assert float(sensor.find('camera/horizontal_fov').text) == \
-        pytest.approx(math.radians(real['hfov_deg']))
+        pytest.approx(hfov, abs=math.radians(0.1))
     assert load_urdf().find('.//sensor') is None   # the real arm's model has no sensor
 
 

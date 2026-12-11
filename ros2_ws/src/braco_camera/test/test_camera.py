@@ -26,8 +26,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+import yaml
 
-_SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'camera.py'
+_PACKAGE = Path(__file__).resolve().parents[1]
+_SCRIPT = _PACKAGE / 'scripts' / 'camera.py'
+# The measured calibration and the real arm's camera parameters
+SHIPPED = _PACKAGE / 'config' / 'camera.yaml'
+BRINGUP = _PACKAGE.parent / 'braco_bringup' / 'config' / 'braco.yaml'
 _spec = importlib.util.spec_from_file_location('camera', _SCRIPT)
 camera = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(camera)
@@ -162,3 +167,31 @@ def test_bad_calibration_file(tmp_path, text, error):
     path.write_text(text)
     with pytest.raises(error):
         camera.load_calibration(str(path))
+
+
+@pytest.fixture
+def real_camera():
+    with open(BRINGUP, encoding='utf-8') as f:
+        return yaml.safe_load(f)['camera']['ros__parameters']
+
+
+def test_shipped_calibration_is_used(real_camera):
+    """The real arm loads config/camera.yaml, of the size it asks for: never the defaults."""
+    assert real_camera['camera_info_url'] == 'package://braco_camera/config/camera.yaml'
+    calib = camera.load_calibration(str(SHIPPED))
+    assert (calib['width'], calib['height']) == (real_camera['width'], real_camera['height'])
+
+
+def test_shipped_calibration_is_plausible():
+    """A pinhole camera: positive, near-square focal lengths, centre inside the image."""
+    calib = camera.load_calibration(str(SHIPPED))
+    fx, _, cx, _, fy, cy = calib['k'][:6]
+    assert fx > 0 and fy > 0 and fx / fy == pytest.approx(1.0, abs=0.05)
+    assert 0 < cx < calib['width'] and 0 < cy < calib['height']
+
+
+def test_default_fov_is_the_measured_one(real_camera):
+    """hfov_deg (images of another size) is the calibration's: 2 atan(w / 2 fx)."""
+    calib = camera.load_calibration(str(SHIPPED))
+    hfov = math.degrees(2.0 * math.atan(calib['width'] / (2.0 * calib['k'][0])))
+    assert real_camera['hfov_deg'] == pytest.approx(hfov, abs=0.1)

@@ -49,6 +49,7 @@ import yaml
 TOPIC = '/camera/image_raw/compressed'
 INFO_TOPIC = '/camera/camera_info'
 JPEG_START = b'\xff\xd8'
+CALIBRATION_URL = 'package://braco_camera/config/camera.yaml'   # the measured one
 
 
 def to_jpeg(frame, quality=80):
@@ -134,8 +135,8 @@ class Camera(Node):
         self.quality = self.declare_parameter('jpeg_quality', 80).value
         self.frame_id = self.declare_parameter('frame_id', 'camera_optical_frame').value
         self.reopen_s = self.declare_parameter('reopen_s', 2.0).value
-        self.hfov_deg = self.declare_parameter('hfov_deg', 60.0).value
-        url = self.declare_parameter('camera_info_url', '').value
+        self.hfov_deg = self.declare_parameter('hfov_deg', 65.5).value
+        url = self.declare_parameter('camera_info_url', CALIBRATION_URL).value
         try:
             self.calib = load_calibration(url)
         except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError) as e:

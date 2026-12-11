@@ -1,0 +1,33 @@
+# The eye-in-hand camera's intrinsics, from camera_calibration (make camera-calibrate); its output below, unchanged.
+# Measured 2026-12-11 on the real arm: USB camera on the Jetson Nano, 640x480 MJPG, board 0.21-0.37 m away.
+# Chess board 7x7 inner corners, 0.025 m squares; 66 views; reprojection error 1.85 px RMS.
+# Horizontal field of view 2 atan(640 / 2 fx) = 65.5 deg (hfov_deg, Gazebo's wrist camera).
+# Approximate: the chess board is not a precision target (its corners are off a regular grid by about 0.8 mm)
+# and most views were close to fronto-parallel; another capture gave 62.5 deg. Recalibrate with a printed
+# pattern, sharp (0.30-0.50 m) and tilted views, before vision needs millimetres.
+image_width: 640
+image_height: 480
+camera_name: narrow_stereo
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [497.62935,   0.     , 326.51424,
+           0.     , 500.00409, 234.62007,
+           0.     ,   0.     ,   1.     ]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.200287, -0.219521, -0.000120, 0.000517, 0.000000]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1., 0., 0.,
+         0., 1., 0.,
+         0., 0., 1.]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [520.36529,   0.     , 326.82801,   0.     ,
+           0.     , 522.82936, 234.61036,   0.     ,
+           0.     ,   0.     ,   1.     ,   0.     ]
