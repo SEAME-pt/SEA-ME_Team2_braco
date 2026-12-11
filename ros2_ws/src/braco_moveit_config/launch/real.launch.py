@@ -13,12 +13,14 @@
 # limitations under the License.
 
 """
-MoveIt 2 on the real braco arm, from the PC (#101): plan in RViz, execute on the Jetson.
+MoveIt 2 on the real braco arm, on the Raspberry Pi (ADR-0007): plan there, execute on the Jetson.
 
-The Jetson already runs the arm side (braco.launch.py sim:=false): arm_driver, braco_hardware,
-arm_controller and robot_state_publisher. The Jetson image has no MoveIt, so move_group runs
-here, on the arm's ROS domain (22), and sends its trajectories to arm_controller over the
-network.
+The Jetson runs the arm side (braco.launch.py sim:=false): arm_driver, braco_hardware,
+arm_controller and robot_state_publisher. The Jetson image has no MoveIt, so move_group runs on
+the Pi, on the arm's ROS domain (22), and sends its trajectories to arm_controller over the
+cable. braco_mission's mission.launch.py includes this launch (rviz:=false) in the Pi's mission
+container (make up on the Pi). Only one move_group may run on the arm's domain: never start it
+from a PC (make moveit refuses).
 
 First it runs docker/tests/domain-check.sh --target real (#103): right domain, one arm, no
 simulation on it. On FAIL the launch shuts down before move_group starts, so MoveIt never takes
@@ -28,9 +30,8 @@ exits, the launch shuts down too.
 The model is braco_workcell's: the arm and the lab bench's tables, so MoveIt refuses a goal in
 the table and plans around it. The bench's measurements live in workcell.urdf.xacro only.
 
-In the dev container (pc image), on the arm's domain:
-  ROS_DOMAIN_ID=22 ros2 launch braco_moveit_config real.launch.py              # RViz window
-  ROS_DOMAIN_ID=22 ros2 launch braco_moveit_config real.launch.py rviz:=false  # headless
+By hand, on the Pi with mission stopped (make down), in a dev shell on the arm's domain:
+  ROS_DOMAIN_ID=22 ros2 launch braco_moveit_config real.launch.py rviz:=false
 """
 
 import os
