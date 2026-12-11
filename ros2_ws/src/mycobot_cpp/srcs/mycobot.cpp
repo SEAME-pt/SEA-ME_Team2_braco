@@ -278,6 +278,12 @@ void MyCobot280::setGripperState(int state, int speed) {
     sendCommand(protocol::SET_GRIPPER_STATE, data);
 }
 
+std::optional<int> MyCobot280::getGripperValue(int retries, std::chrono::milliseconds timeout) {
+    auto data = query(protocol::GET_GRIPPER_VALUE, 1, retries, timeout);
+    if (!data || (*data)[0] > GRIPPER_VALUE_MAX) return std::nullopt;
+    return (*data)[0];
+}
+
 void MyCobot280::setColor(uint8_t r, uint8_t g, uint8_t b) {
     sendCommand(protocol::SET_COLOR, {r, g, b});
 }

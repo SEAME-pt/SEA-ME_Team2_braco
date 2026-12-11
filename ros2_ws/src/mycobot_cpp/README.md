@@ -17,6 +17,11 @@ format, or a joint outside `TEMP_PLAUSIBLE_MIN_C`..`TEMP_PLAUSIBLE_MAX_C`, 1–9
 answer), plus the reply's raw bytes for the log (`hexBytes()`). The reply has no checksum, so one wrong byte is
 refused instead of read as a hot servo. `checkTemps()` gives a level only for an `Ok` reading.
 
+**Gripper value:** `getGripperValue()` returns how open the gripper is, 0 (closed) to 100 (open), or nothing without a
+valid reply. An object between the fingers stops it in between:
+[measured values](../../../docs/hardware/protocol_commands.md#gripper-value). Leave a pause after `setGripperState()`
+before the next call: the arm can lose the gripper command.
+
 The URDF (`braco_description`) and `braco_moveit_config/config/joint_limits.yaml` must keep their joint limits equal
 to `JOINT_LIMITS`; their tests fail otherwise.
 

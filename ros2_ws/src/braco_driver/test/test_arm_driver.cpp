@@ -40,6 +40,7 @@ using braco_interfaces::msg::ArmCommand;
 using braco_interfaces::msg::JointTarget;
 using braco_interfaces::msg::ServoTemperatures;
 using braco_interfaces::msg::ServoVoltages;
+using braco_interfaces::srv::GetGripper;
 using braco_interfaces::srv::TakeControl;
 using lifecycle_msgs::msg::State;
 using mycobot::fake::PtyArm;
@@ -136,6 +137,7 @@ protected:
     power_client_ = client_->create_client<Trigger>("arm/power_on");
     release_client_ = client_->create_client<Trigger>("arm/release_servos");
     gripper_client_ = client_->create_client<SetBool>("arm/set_gripper");
+    get_gripper_client_ = client_->create_client<GetGripper>("arm/get_gripper");
     rest_client_ = client_->create_client<SetBool>("arm/set_read_only");
 
     executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
@@ -178,6 +180,11 @@ protected:
     auto req = std::make_shared<SetBool::Request>();
     req->data = on;
     return call<SetBool>(client, req);
+  }
+
+  GetGripper::Response::SharedPtr getGripper()
+  {
+    return call<GetGripper>(get_gripper_client_, std::make_shared<GetGripper::Request>());
   }
 
   void sendJoints(const std::string & source, const std::vector<JointTarget> & targets)
@@ -269,6 +276,7 @@ protected:
   rclcpp::Client<Trigger>::SharedPtr power_client_;
   rclcpp::Client<Trigger>::SharedPtr release_client_;
   rclcpp::Client<SetBool>::SharedPtr gripper_client_;
+  rclcpp::Client<GetGripper>::SharedPtr get_gripper_client_;
   rclcpp::Client<SetBool>::SharedPtr rest_client_;
 };
 
@@ -828,6 +836,83 @@ TEST_F(ArmDriverTest, GripperReleaseAndLed)
   led_pub_->publish(colour);
   ASSERT_TRUE(waitUntil([this] {return frames(protocol::SET_COLOR) == 1;}));
   EXPECT_EQ(arm_->received(protocol::SET_COLOR)[0].data, (mycobot::fake::Bytes{255, 128, 0}));
+}
+
+TEST_F(ArmDriverTest, GetGripperReadsOpenEmptyAndOnAnObject)
+{
+  start();
+  auto r = getGripper();
+  ASSERT_TRUE(r);
+  EXPECT_TRUE(r->success);
+  EXPECT_EQ(r->value, 98);
+  EXPECT_EQ(r->message, "read gripper");
+
+  ASSERT_TRUE(setBool(gripper_client_, true)->success);
+  EXPECT_EQ(getGripper()->value, 1);
+
+  ASSERT_TRUE(setBool(gripper_client_, false)->success);
+  arm_->update([](auto & s) {s.gripperClosesAt = 59;});
+  ASSERT_TRUE(setBool(gripper_client_, true)->success);
+  EXPECT_EQ(getGripper()->value, 59);
+}
+
+TEST_F(ArmDriverTest, GripperIsReadOnlyOnDemand)
+{
+  start();
+  std::this_thread::sleep_for(500ms);
+  EXPECT_EQ(frames(protocol::GET_GRIPPER_VALUE), 0u);
+  ASSERT_TRUE(getGripper()->success);
+  EXPECT_EQ(frames(protocol::GET_GRIPPER_VALUE), 1u);
+}
+
+// No value is not a closed gripper: the service fails, after one short try.
+TEST_F(ArmDriverTest, GetGripperFailsWithoutAValidReply)
+{
+  start();
+  arm_->update([](auto & s) {s.gripper = 255;});
+  auto r = getGripper();
+  ASSERT_TRUE(r);
+  EXPECT_FALSE(r->success);
+  EXPECT_EQ(r->message, "read gripper failed: no valid reply from the arm");
+
+  arm_->update([](auto & s) {s.silent = true;});
+  r = getGripper();
+  ASSERT_TRUE(r);
+  EXPECT_FALSE(r->success);
+  EXPECT_EQ(frames(protocol::GET_GRIPPER_VALUE), 2u) << "it tried again";
+}
+
+// Reading moves nothing: allowed where set_gripper is refused.
+TEST_F(ArmDriverTest, GetGripperWorksInRestStoppedAndInactive)
+{
+  start({rclcpp::Parameter("read_only", true)});
+  EXPECT_FALSE(setBool(gripper_client_, true)->success);
+  EXPECT_TRUE(getGripper()->success);
+
+  ASSERT_TRUE(setBool(rest_client_, false)->success);
+  sendType("web", ArmCommand::STOP);
+  ASSERT_TRUE(waitUntil([this] {return lastStopped() == 1;}));
+  EXPECT_FALSE(setBool(gripper_client_, true)->success);
+  EXPECT_TRUE(getGripper()->success);
+
+  ASSERT_EQ(driver_->deactivate().id(), State::PRIMARY_STATE_INACTIVE);
+  EXPECT_TRUE(getGripper()->success);
+}
+
+// The real arm can lose a gripper command when another frame comes right behind it: nothing
+// may go out before command_gap_ms.
+TEST_F(ArmDriverTest, NothingFollowsAGripperCommandBeforeTheGap)
+{
+  start({rclcpp::Parameter("command_gap_ms", 400)});
+  auto request = std::make_shared<SetBool::Request>();
+  request->data = true;
+  ASSERT_TRUE(gripper_client_->wait_for_service(5s));
+  auto answer = gripper_client_->async_send_request(request);
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SET_GRIPPER_STATE) == 1;}));
+  std::this_thread::sleep_for(250ms);   // the idle angle reads come every 50 ms
+  EXPECT_EQ(arm_->received().back().cmd, protocol::SET_GRIPPER_STATE);
+  ASSERT_EQ(answer.wait_for(5s), std::future_status::ready);
+  EXPECT_TRUE(answer.get()->success);
 }
 
 TEST_F(ArmDriverTest, LostPortFailsTheServiceAndKeepsRunning)

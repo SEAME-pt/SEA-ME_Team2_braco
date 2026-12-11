@@ -106,6 +106,10 @@ MoveToPoseNode::MoveToPoseNode(
     declare_parameter<double>("gripper_timeout_s", gripper_config_.timeout_s);
   gripper_config_.settle_s =
     declare_parameter<double>("gripper_settle_s", gripper_config_.settle_s);
+  gripper_config_.empty_value = static_cast<int>(
+    declare_parameter<int>("gripper_empty_value", gripper_config_.empty_value));
+  gripper_config_.open_value = static_cast<int>(
+    declare_parameter<int>("gripper_open_value", gripper_config_.open_value));
   const std::string workspace_file = declare_parameter<std::string>("workspace_file", "");
   if (!workspace_file.empty()) {
     workspace_ = load_workspace(workspace_file);   // throws WorkspaceError: the node stops
@@ -126,7 +130,7 @@ MoveToPoseNode::MoveToPoseNode(
   list_controllers_client_ =
     create_client<ListControllers>("/controller_manager/list_controllers");
   switch_client_ = create_client<SwitchController>("/controller_manager/switch_controller");
-  gripper_ = make_gripper(*this, gripper_config_);   // throws on an unknown kind
+  gripper_ = make_gripper(*this, gripper_config_);   // throws on an unknown kind or bad values
 }
 
 void MoveToPoseNode::start()
