@@ -1,0 +1,52 @@
+# The chessboard on the bench, for scripts/chess_move.py: where every square is, and how high to
+# grasp each piece. The 64 square centres come from the 4 corner squares below, bilinear (a
+# rotated or slightly skewed board still works). How the board was placed and measured:
+# README.md, "The chessboard".
+#
+# Units: metres. Quaternions [x, y, z, w].
+
+frame: base_link
+
+# The arm plays black: rank 8 is the row nearest the arm, file a is on the arm's right.
+arm_plays: black
+
+square_size_m: 0.025   # 200 mm of squares on a 250 mm board, 25 mm border (tape measure)
+
+# The tcp pointing down, the fingers closing along x.
+orientation: [1.0, 0.0, 0.0, 0.0]
+
+# The tcp touching the centre of each corner square, fingers closed, tool pointing down: the
+# medians of 3 readings of `tf2_echo base_link tcp` each, 2026-12-11, base clamped. z is where the
+# tcp touches the board, so a grasp height counts from the board's surface. The wrist camera was
+# off: the gripper sat on the flange without the 16.3 mm camera plate the model has, so z reads
+# about 16 mm under the real tip (the board is on the table, z -0.032 in the model).
+corners:
+  a1: [0.2836, -0.0913, -0.0452]
+  h1: [0.2789, 0.0917, -0.0478]
+  a8: [0.0929, -0.0968, -0.0474]
+  h8: [0.0900, 0.0831, -0.0485]
+
+# Check squares, left out of the corners: the mean of 3 readings each, same session. Within
+# 5 mm of their bilinear centre in x-y (test_chess_move.py checks it).
+checks:
+  d4: [0.1985, -0.0153, -0.0506]
+  e5: [0.1743, 0.0102, -0.0507]
+  b7: [0.1170, -0.0703, -0.0499]
+
+# Pre-grasp and pre-place this far above the grasp (the node's approach_height_m).
+approach_height_m: 0.06
+
+# The tcp this far above the board at the grasp and at the release, per piece type.
+# UNMEASURED: placeholders, about the middle of a piece of a small set. Measure the pieces and
+# check them on the real arm before trusting a grasp.
+pieces:
+  p: {grasp_height_m: 0.015}
+  n: {grasp_height_m: 0.020}
+  b: {grasp_height_m: 0.020}
+  r: {grasp_height_m: 0.018}
+  q: {grasp_height_m: 0.025}
+  k: {grasp_height_m: 0.025}
+
+# Where a captured piece goes, beside the board, as the tcp over the table (x, y, z in `frame`).
+# null: not measured yet, so a capture is refused.
+discard: null
