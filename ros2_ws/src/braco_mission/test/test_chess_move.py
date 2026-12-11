@@ -102,6 +102,7 @@ def test_the_package_board_meets_its_check_squares():
         data = yaml.safe_load(f)
     b = chess_move.parse_board(data)
     assert b['frame'] == 'base_link'
+    b['offset'] = [0.0, 0.0, 0.0]   # the checks were measured with the corners
     for name, measured in data['checks'].items():
         x, y, _ = chess_move.square_centre(b, name)
         assert math.hypot(measured[0] - x, measured[1] - y) < 0.005, name
@@ -217,7 +218,7 @@ def test_the_first_tilt_with_a_plannable_line_wins():
         asked.append((low, top))
         return q != DOWN   # straight down has no line; +10 deg has one
 
-    deg, q = chess_move.choose_tilt(line_ok, DOWN, [0.15, 0.0, 0.0], 0.06)
+    deg, q = chess_move.choose_tilt(line_ok, DOWN, [0.15, 0.0, 0.0], 0.06, tilts=(0, 10, -10))
     assert deg == 10
     assert close(q, chess_move.tilted(DOWN, 0.15, 0.0, 10))
     low, top = asked[0]
@@ -226,3 +227,70 @@ def test_the_first_tilt_with_a_plannable_line_wins():
 
 def test_no_plannable_tilt_gives_none():
     assert chess_move.choose_tilt(lambda low, top, q: False, DOWN, [0.3, 0.0, 0.0], 0.06) is None
+
+
+def test_straight_down_first_and_small_tilts_only():
+    # 20-30 deg knocked the pieces on the next squares over
+    assert chess_move.TILTS_DEG[0] == 0
+    assert max(abs(d) for d in chess_move.TILTS_DEG) <= 12
+
+
+def test_no_offset_by_default():
+    assert chess_move.parse_board(copy.deepcopy(VALID))['offset'] == [0.0, 0.0, 0.0]
+
+
+def test_the_offset_moves_every_square():
+    data = copy.deepcopy(VALID)
+    plain = chess_move.parse_board(data)
+    data['offset_m'] = [0.002, -0.001, 0.0]
+    moved = chess_move.parse_board(data)
+    for square in ('a1', 'e4', 'h8'):
+        a, b = chess_move.square_centre(plain, square), chess_move.square_centre(moved, square)
+        assert close([b[i] - a[i] for i in range(3)], [0.002, -0.001, 0.0])
+
+
+def test_a_bad_offset_is_refused():
+    data = copy.deepcopy(VALID)
+    data['offset_m'] = [0.002, 0.0]
+    with pytest.raises(ValueError):
+        chess_move.parse_board(data)
+
+
+def test_the_place_offset_moves_only_the_place():
+    data = copy.deepcopy(VALID)
+    move = chess_move.parse_move('Nf6d5')
+    plain = chess_move.plan(chess_move.parse_board(data), move)[0]
+    data['place_offset_m'] = [-0.003, 0.003, 0.0]
+    moved = chess_move.plan(chess_move.parse_board(data), move)[0]
+    assert close(moved['pick'], plain['pick'])
+    assert close([moved['place'][i] - plain['place'][i] for i in range(3)], [-0.003, 0.003, 0.0])
+
+
+def test_a_place_fix_replaces_the_place_offset_on_its_square():
+    data = copy.deepcopy(VALID)
+    move = chess_move.parse_move('Nf6d5')
+    plain = chess_move.plan(chess_move.parse_board(data), move)[0]
+    data['place_offset_m'] = [0.001, 0.001, 0.0]
+    data['place_fix_m'] = {'d5': [0.003, -0.002, 0.0], 'h1': [0.009, 0.009, 0.0]}
+    moved = chess_move.plan(chess_move.parse_board(data), move)[0]
+    assert close([moved['place'][i] - plain['place'][i] for i in range(3)], [0.003, -0.002, 0.0])
+    other = chess_move.plan(chess_move.parse_board(data), chess_move.parse_move('Nf6e4'))[0]
+    base = chess_move.plan(chess_move.parse_board(VALID), chess_move.parse_move('Nf6e4'))[0]
+    assert close([other['place'][i] - base['place'][i] for i in range(3)], [0.001, 0.001, 0.0])
+
+
+def test_a_place_fix_on_no_square_is_refused():
+    data = copy.deepcopy(VALID)
+    data['place_fix_m'] = {'z9': [0.0, 0.0, 0.0]}
+    with pytest.raises(ValueError):
+        chess_move.parse_board(data)
+
+
+def test_say_writes_where_output_points():
+    lines = []
+    chess_move.OUTPUT[0] = lines.append
+    try:
+        chess_move.say('1. knight f6 -> d5 ...')
+    finally:
+        chess_move.OUTPUT[0] = print
+    assert lines == ['1. knight f6 -> d5 ...']
