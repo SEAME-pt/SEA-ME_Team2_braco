@@ -66,7 +66,7 @@ else
 	$(call gui_start,$(CAMERA_GUI),-e ROS_DOMAIN_ID=$(ARM_ROS_DOMAIN_ID))
 endif
 
-# The real camera only, on the arm's domain. In the foreground: closing the window ends it. SIZE/SQUARE: the board
+# The real camera only, on the arm's domain. In the foreground: Esc in the window ends it. SIZE/SQUARE: the board
 # (defaults in braco_camera's calibrate script).
 camera-calibrate: _image _dev_up ## PC: calibrate the real camera with a chessboard (SIZE=7x7 SQUARE=0.025), into ros2_ws/log/camera_calibration
 	@[ "$(ROLE)" = pc ] || { echo "$@: the calibrator runs on the PC" >&2; exit 1; }

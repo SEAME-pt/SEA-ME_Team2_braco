@@ -21,7 +21,7 @@ keeps running and tries again every `reopen_s`: the arm never depends on it.
 | `frame_id` | `camera_optical_frame` | the image's frame (z forward, x right, y down; REP-103), as in the model |
 | `reopen_s` | `2.0` | retry period without a camera |
 | `hfov_deg` | `60.0` | horizontal field of view for the default intrinsics; not measured, same as the Gazebo camera |
-| `camera_info_url` | `''` | `camera_calibration` YAML (`package://`, `file://` or a path); empty, unreadable or of another image size: default intrinsics |
+| `camera_info_url` | `package://braco_camera/config/camera.yaml` | `camera_calibration` YAML (`package://`, `file://` or a path); empty, unreadable or of another image size: default intrinsics |
 
 `camera_info`'s size is the one the camera gave, not the one asked for. The default intrinsics are a pinhole camera
 without distortion: `f = (width / 2) / tan(hfov_deg / 2)`, centre in the middle of the image.
@@ -36,13 +36,14 @@ check of `camera_link`. View only: no RViz tool that publishes.
 
 **Calibrate it** (PC, real camera): `make camera-calibrate` opens `camera_calibration`'s calibrator on the real arm's
 domain, for a chess board (7×7 inner corners, 0.025 m squares; `SIZE=`, `SQUARE=` for another board). Move the board
-until the bars are green, then CALIBRATE and SAVE; closing the window copies `ost.yaml` to
+until the bars are green, then CALIBRATE and SAVE; Esc in the window ends it and copies `ost.yaml` to
 `ros2_ws/log/camera_calibration/`. Calibrate at the published size (`width` × `height`).
 
 | File | |
 |---|---|
 | `scripts/camera.py` | the node |
 | `scripts/calibrate.sh` | `make camera-calibrate` (PC only) |
+| `config/camera.yaml` | the measured calibration (`camera_info_url`) |
 | `rviz/camera.rviz` | the RViz view of `make camera-gui` |
 | `test/test_camera.py` | frames and `camera_info`, without a camera or ROS graph |
 | `test/test_rviz.py` | the view's QoS, description source and tools |
