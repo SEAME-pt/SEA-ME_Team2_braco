@@ -21,9 +21,16 @@ doctor: _role ## Check this machine: docker, compose, project files, .env, folde
 image: _role $(ENV_FILE) ## (Re)build this machine's image (IMAGE_ARGS='--no-cache --pull' for a clean one; slow)
 	$(COMPOSE) build $(IMAGE_ARGS) $(DEV)
 
-boot-on: _jetson ## Start the system at boot (systemd unit braco; needs sudo and a built workspace)
+# The unit runs compose in docker/ with make's override file (OVERRIDE_FILE: the Pi's rasp.yml; none on the Jetson),
+# and parks the arm on stop only where arm_driver runs (the Jetson).
+UNIT_FILES := $(if $(OVERRIDE_FILE), -f $(notdir $(COMPOSE_BASE)) -f $(patsubst $(DOCKER_DIR)/%,%,$(COMPOSE_DIR))/$(OVERRIDE_FILE).yml)
+UNIT_PARK  := $(if $(filter jetson,$(ROLE)),s|^@PARK@||,/^@PARK@/d)
+
+boot-on: _role ## Start this machine's system at boot, Jetson or Pi (systemd unit braco; needs sudo and a built workspace)
+	@case "$(ROLE)" in jetson|rasp) ;; *) echo "boot-on is for the Jetson and the Pi (this is ROLE=$(ROLE))" >&2; exit 1;; esac
 	@test -f $(BUILD_STAMP) || { echo "the workspace is not built yet: make up" >&2; exit 1; }
-	sed -e "s|@WORKDIR@|$(CURDIR)/$(DOCKER_DIR)|g" -e "s|@DOCKER@|$$(command -v docker)|g" $(SYSTEMD_UNIT) | sudo tee $(SYSTEMD_DEST) >/dev/null
+	sed -e "s|@WORKDIR@|$(CURDIR)/$(DOCKER_DIR)|g" -e "s|@DOCKER@|$$(command -v docker)|g" -e "s|@SYSTEM@|$(SYSTEM)|g" \
+	    -e "s| @FILES@|$(UNIT_FILES)|g" -e "$(UNIT_PARK)" $(SYSTEMD_UNIT) | sudo tee $(SYSTEMD_DEST) >/dev/null
 	sudo systemctl daemon-reload
 	sudo systemctl enable --now braco.service
 	@echo "installed $(SYSTEMD_DEST): the system now starts at boot (make status)"
