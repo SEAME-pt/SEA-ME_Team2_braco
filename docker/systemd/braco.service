@@ -6,7 +6,7 @@
 # A failed park (STOP latched, no arm_driver) does not block the stop ("-"). The same park as `make down`.
 
 [Unit]
-Description=SEA:ME arm services (ROS 2 driver, temperature monitor, joystick teleop, camera; the web page is make web)
+Description=SEA:ME arm services (ROS 2 driver, temperature monitor, joystick teleop, camera; the web page runs on the Raspberry Pi)
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target

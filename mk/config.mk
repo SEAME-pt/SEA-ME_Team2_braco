@@ -31,9 +31,9 @@ WS_DIRS := $(WS_SRC) $(WS_BAGS)
 
 # Files that must be present for the project to work (checked by `make doctor`).
 PROJECT_FILES := $(COMPOSE_BASE) $(ENV_EXAMPLE) $(DOCKERFILE) $(CONFIG_DIR)/colcon-defaults.yaml $(SYSTEMD_UNIT) \
-                 $(CONFIG_DIR)/team-domains.tsv \
+                 $(CONFIG_DIR)/team-domains.tsv $(CONFIG_DIR)/fastdds-pi-cable.xml \
                  $(addprefix $(TESTS_DIR)/,talker-listener.sh domain-check.sh domain_check.py team-domain-test.sh) \
-                 $(addprefix $(COMPOSE_DIR)/,nvidia.yml dri.yml) \
+                 $(addprefix $(COMPOSE_DIR)/,nvidia.yml dri.yml rasp.yml) \
                  $(addprefix $(SCRIPTS_DIR)/,apt-install-optional.sh env.sh install-plotjuggler.sh \
                                              install-ros-apt-source.sh ros_entrypoint.sh smoke-test.sh team-domain.sh)
 
@@ -55,9 +55,14 @@ ARCH    := $(if $(filter aarch64 arm64,$(UNAME_M)),arm64,amd64)
 ifndef IS_JETSON
 IS_JETSON := $(shell { grep -qsai jetson /proc/device-tree/model || test -f /etc/nv_tegra_release; } && echo 1)
 endif
-DETECTED_ROLE := $(if $(and $(filter arm64,$(ARCH)),$(IS_JETSON)),jetson,pc)
+# A Raspberry Pi names itself in the device tree ("Raspberry Pi 5 Model B Rev 1.0"). IS_RASP=1 simulates one.
+ifndef IS_RASP
+IS_RASP := $(shell grep -qsai 'raspberry pi' /proc/device-tree/model && echo 1)
+endif
+DETECTED_ROLE := $(if $(filter arm64,$(ARCH)),$(if $(IS_JETSON),jetson,$(if $(IS_RASP),rasp,pc)),pc)
 
-# ROLE=pc (workstation, simulation) or ROLE=jetson (the Nano, real arm). From, in order: ROLE=... on the command
+# ROLE=pc (workstation, simulation), ROLE=jetson (the Nano, real arm) or ROLE=rasp (the Pi next to the arm:
+# MoveIt 2, the mission node, the web page). From, in order: ROLE=... on the command
 # line, COMPOSE_PROFILES in the environment, COMPOSE_PROFILES in docker/.env, then detected from this machine.
 # ROLE and GPU are generic names, so only the command line may set them (never a stray env var).
 ifneq ($(origin ROLE),command line)
@@ -90,6 +95,7 @@ WEB_PORT     ?= $(or $(call dotenv,WEB_PORT),8000)
 # The two compose services of each machine (docker/compose.yml): `dev` for the tools, and the system itself.
 SYSTEM_pc     := sim
 SYSTEM_jetson := real
+SYSTEM_rasp   := mission
 SYSTEM        := $(SYSTEM_$(ROLE))
 DEV           := dev
 IMAGE         := $(IMAGE_PREFIX)/$(ROLE):$(IMAGE_TAG)
@@ -97,7 +103,9 @@ IMAGE         := $(IMAGE_PREFIX)/$(ROLE):$(IMAGE_TAG)
 # Every compose call goes through docker/ (so .env and ../ros2_ws resolve) with this machine's profile.
 # compose.yml also uses COMPOSE_PROFILES to pick the image of `dev`, which is why it is passed explicitly.
 # GPU=nvidia (PC default)|dri adds the matching override file; GPU=none, or COMPOSE_FILE in .env, none from here.
-DC      := docker compose --project-directory $(DOCKER_DIR) $(if $(GPU_FILE),-f $(COMPOSE_BASE) -f $(COMPOSE_DIR)/$(GPU_FILE).yml)
+# The Pi always adds compose/rasp.yml: its containers send ROS 2 traffic only over the cable to the Jetson.
+OVERRIDE_FILE := $(if $(filter rasp,$(ROLE)),rasp,$(GPU_FILE))
+DC      := docker compose --project-directory $(DOCKER_DIR) $(if $(OVERRIDE_FILE),-f $(COMPOSE_BASE) -f $(COMPOSE_DIR)/$(OVERRIDE_FILE).yml)
 # Domains: the real arm (ROS_DOMAIN_ID, Jetson) and the PC (PC_ROS_DOMAIN_ID: `sim` and, through DEV_ROS_DOMAIN_ID,
 # the PC's `dev`), see docker/compose.yml. Defaults for a .env written before PC_ROS_DOMAIN_ID existed.
 ARM_ROS_DOMAIN_ID ?= $(or $(call dotenv,ROS_DOMAIN_ID),22)
@@ -109,12 +117,13 @@ COMPOSE := COMPOSE_PROFILES=$(ROLE) $(if $(filter pc,$(ROLE)),DEV_ROS_DOMAIN_ID=
 # No TTY in CI (GitHub Actions sets CI=true) or when stdin is not a terminal.
 NOTTY ?= $(if $(or $(CI),$(shell [ -t 0 ] || echo 1)),-T)
 
-# `dev` on the PC stays up (several shells, RViz, PlotJuggler in one container). On the Jetson it never runs on its
-# own: every dev command is a throw-away `run --rm`, so normally only `real` uses the Nano's RAM.
-# What `make up` starts: Jetson, `real` (the arm). PC, only `dev`; SIM=1 adds `sim` (Gazebo + the web page).
+# `dev` on the PC stays up (several shells, RViz, PlotJuggler in one container). On the Jetson and the Pi it never
+# runs on its own: every dev command is a throw-away `run --rm`, so normally only the system container uses the RAM.
+# What `make up` starts: Jetson, `real` (the arm). Pi, `mission` (MoveIt 2 and the mission node). PC, only `dev`;
+# SIM=1 adds `sim` (Gazebo + the web page).
 # UP_SYSTEM is the system container when `up` starts it (empty on a plain PC `make up`): `up` waits for it.
 SIM ?= 0
-ifeq ($(ROLE),jetson)
+ifneq ($(filter jetson rasp,$(ROLE)),)
 DEV_MODE    := run --rm --no-deps
 UP_SERVICES := $(SYSTEM)
 else
@@ -122,10 +131,15 @@ DEV_MODE    := exec
 UP_SERVICES := $(DEV) $(if $(filter 1,$(SIM)),$(SYSTEM))
 endif
 UP_SYSTEM := $(filter $(SYSTEM),$(UP_SERVICES))
-# The web page (make web) runs in the container that is always up: `real` on the Jetson (the real arm), `dev` on the
-# PC (the simulation, on the PC's domain). WEB_AGAIN: left by an `up` whose restart stopped the page.
-WEB_CONTAINER := $(if $(filter jetson,$(ROLE)),$(SYSTEM),$(DEV))
-WEB_SOURCE    := $(if $(filter jetson,$(ROLE)),ros,gazebo)
+# The web page (make web) runs in the container that is always up: `mission` on the Pi (the real arm, through ROS 2),
+# `dev` on the PC (the simulation, on the PC's domain). Not on the Jetson: its RAM is for the arm's nodes, so both are
+# empty there and make web refuses. WEB_AGAIN: left by an `up` whose restart stopped the page.
+WEB_CONTAINER_pc   := $(DEV)
+WEB_CONTAINER_rasp := $(SYSTEM)
+WEB_CONTAINER      := $(WEB_CONTAINER_$(ROLE))
+WEB_SOURCE_pc      := gazebo
+WEB_SOURCE_rasp    := ros
+WEB_SOURCE         := $(WEB_SOURCE_$(ROLE))
 WEB_AGAIN      = $(WS_DIR)/build/.braco-web-again
 # A command in dev ($(1): extra options such as -e VAR=value). Through the image entrypoint, so ROS and the workspace
 # are sourced (a bare `exec` would not).
@@ -145,6 +159,13 @@ COLCON_ARGS ?= --parallel-workers 1 --cmake-args -DCMAKE_BUILD_TYPE=Release -DBU
                -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 BUILD_ENV   := -e MAKEFLAGS=-j2
 endif
+# The Pi builds what it runs: braco_mission and, through its dependencies, braco_moveit_config and braco_workcell.
+# Release without tests, like the Jetson; its 4 cores and RAM need no limit on the parallel jobs.
+ifeq ($(ROLE),rasp)
+WS_PACKAGES := --packages-up-to braco_mission
+COLCON_ARGS ?= --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+               -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+endif
 COLCON = colcon build --base-paths $(WS_BASE_PATHS) $(WS_PACKAGES) $(COLCON_ARGS)
 
 FORCE ?= 0
@@ -160,12 +181,14 @@ endef
 .PHONY: _role _jetson
 
 _role:
-	@case "$(ROLE)" in pc|jetson) ;; *) echo "ROLE must be 'pc' or 'jetson' (got '$(ROLE)')" >&2; exit 1;; esac
+	@case "$(ROLE)" in pc|jetson|rasp) ;; *) echo "ROLE must be 'pc', 'jetson' or 'rasp' (got '$(ROLE)')" >&2; exit 1;; esac
 	@if [ -n "$(GPU_FILE)" ]; then \
 	  case "$(GPU_FILE)" in nvidia|dri) ;; *) echo "GPU must be 'nvidia', 'dri' or 'none' (got '$(GPU)')" >&2; exit 1;; esac; \
 	  [ "$(ROLE)" = pc ] || { echo "GPU only applies to the PC" >&2; exit 1; }; fi
 	@if [ "$(ROLE)" = jetson ] && [ "$(ARCH)" != arm64 ] && [ "$(FORCE)" != 1 ]; then \
 	  echo "ROLE=jetson needs an arm64 host, this one is $(UNAME_M). Build the image here with 'make jetson-image', or FORCE=1." >&2; exit 1; fi
+	@if [ "$(ROLE)" = rasp ] && [ "$(ARCH)" != arm64 ] && [ "$(FORCE)" != 1 ]; then \
+	  echo "ROLE=rasp needs an arm64 host (the Raspberry Pi), this one is $(UNAME_M). FORCE=1 to go on anyway." >&2; exit 1; fi
 
 _jetson: _role
 	@[ "$(ROLE)" = jetson ] || { echo "this command needs the real arm: run it on the Jetson (this is ROLE=$(ROLE))" >&2; exit 1; }

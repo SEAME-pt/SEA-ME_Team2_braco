@@ -137,9 +137,11 @@ address and 2755 from its Wi-Fi address.
 [talker-listener.sh](../../docker/tests/talker-listener.sh): the C++ talker on one machine, the checked Python listener
 on the other.
 
-- PC and Jetson: `make net-talk` on one, `make net-listen` on the other.
-- Pi: it has no image of its own in the repo yet. Built by hand from the Jetson stage, which has the demo nodes and
-  runs on arm64, from a copy of the `docker/` folder in `~/braco-test`:
+- PC, Jetson and Pi: `make net-talk` on one, `make net-listen` on the other. On the Pi, `dev` uses the cable-only
+  profile (`docker/compose/rasp.yml`). Jetson talking, Pi listening, 2026-12-10 (Jetson's `real` running, arm not
+  moving): PASS, 5 messages in sequence, the first after 1.9 s.
+- Before the Pi had its own image, the test below was run from the Jetson stage built by hand on the Pi (it has the
+  demo nodes and runs on arm64), from a copy of the `docker/` folder in `~/braco-test`:
 
   ```bash
   docker build --target jetson -t braco-test/jetson:lyrical docker     # 9 min 32 s on the Pi 5, 2026-12-03
@@ -195,5 +197,3 @@ for 640×480 MJPG at 15 fps, looking at the lit lab. One subscriber on each boar
 - **The cable runs at 100 Mb/s.** The Jetson advertises 1000baseT/Full and the Pi 5 has gigabit Ethernet, so the cable
   is the likely limit (only two pairs wired, or a damaged pair). Enough for `/joint_states`, trajectories and the
   camera ([Camera over the cable](#camera-over-the-cable)); to check with another cable.
-- The Pi has no image or compose profile in the repo yet; the test image above is built by hand, and the profile is
-  passed by hand with `FASTDDS_DEFAULT_PROFILES_FILE`.

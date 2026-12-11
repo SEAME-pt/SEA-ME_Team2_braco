@@ -5,8 +5,9 @@
 #   make           list every command
 #
 # Each machine runs two containers (docker/compose.yml): `dev` for the tools (shell, build, test) and the system
-# itself, `real` on the Jetson or `sim` on the PC. The machine (ROLE=pc|jetson) comes from COMPOSE_PROFILES in
-# docker/.env, or is detected (arm64 + Tegra = jetson); ROLE=... on the command line overrides it.
+# itself, `real` on the Jetson, `mission` on the Pi or `sim` on the PC. The machine (ROLE=pc|jetson|rasp) comes from
+# COMPOSE_PROFILES in docker/.env, or is detected (arm64 + Tegra = jetson, arm64 + "Raspberry Pi" = rasp);
+# ROLE=... on the command line overrides it.
 #
 # The commands live in mk/, one file per topic:
 #   mk/config.mk   paths, machine detection, compose command
@@ -30,5 +31,5 @@ include mk/ci.mk
 .PHONY: help
 help: ## Show this help
 	@printf 'braco - this machine: ROLE=%s (system: %s, image %s)\n' "$(ROLE)" "$(SYSTEM)" "$(IMAGE)"
-	@printf 'usage: make <command> [ROLE=pc|jetson] [GPU=nvidia|dri|none] [CMD=...] [S=...] [PARK=1] [FORCE=1]\n'
+	@printf 'usage: make <command> [ROLE=pc|jetson|rasp] [GPU=nvidia|dri|none] [CMD=...] [S=...] [PARK=1] [FORCE=1]\n'
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2} /^##@/ {printf "\n\033[1m%s\033[0m\n", substr($$0, 5)}' $(MAKEFILE_LIST)

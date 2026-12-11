@@ -60,15 +60,15 @@ The page is separate from `make up`: `make web` adds it to the machine's running
 in `docker/.env`), and runs `make up` first if that container is not running. `make web` again replaces it (after
 editing `web/`), `make web-stop` stops it; the arm nodes keep running either way (no zero, no park).
 
-**On the Jetson** it runs in the `real` container, next to `arm_driver` and the other arm nodes:
+**On the real arm** it runs on the Raspberry Pi, in the `mission` container, next to `move_group` and
+`move_to_pose`, and reaches `arm_driver` on the Jetson over the cable. The Jetson has no page: there `make web`
+refuses, so its RAM stays for the arm's nodes.
 
 ```bash
-make up                  # the arm (no page)
-make web                 # the page: http://<jetson-ip>:8000 from any PC on the lab network
+make up                  # MoveIt 2 and the mission node (no page)
+make web                 # the page: http://<pi-ip>:8000 (the Pi's Wi-Fi address from a PC on the lab network)
 make logs S=web          # only the page's log lines
 ```
-
-After a reboot the boot service (`make boot-on`) starts only the arm: run `make web` for the page.
 
 There the page uses `ARM_SOURCE=ros`: it never opens the serial port, it is a client of `arm_driver`
 ([docker/README.md](../docker/README.md)). Without `ARM_SOURCE` or `ARM_MOCK=1` the server refuses to start: there
