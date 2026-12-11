@@ -104,6 +104,7 @@ An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-c
 | `/move_to_pose` (action) | `braco_interfaces/MoveToPose` (`PoseStamped` goal; result: pose error from TF) | `move_to_pose` (`braco_mission`) | command line, `run_goal_set.py` |
 | `/move_cartesian` (action) | `braco_interfaces/MoveCartesian` (waypoints; result: planned `fraction`, line deviation, error at the last waypoint) | `move_to_pose` (`braco_mission`) | command line, `draw_line.py`, `run_goal_set.py`; later pen drawing |
 | `/pick_and_place` (action) | `braco_interfaces/PickAndPlace` (pick and place: a spot name from `braco_mission`'s `config/workspace.yaml` or a `PoseStamped`, an object name; feedback: the stage; result: failed stage, grasp checked, pose errors) | `move_to_pose` (`braco_mission`) | command line, page (Pick & place) |
+| `/chess_move` (action) | `braco_interfaces/ChessMove` (a move such as `Nf6d5`, `captured`, `ghost`; feedback: the stage; result: `success`, `message`) | `chess_move.py --serve` (`braco_mission`, started by hand) | command line |
 
 - **Latest wins:** a new command replaces the pending one, so commands never queue up. Clients stream short moves only while `/joint_states` is fresh.
 - **Limits:** angles are clamped to `JOINT_LIMITS` (`mycobot.hpp`). Poses below the table margin are refused.
@@ -153,7 +154,7 @@ One colcon workspace, `ros2_ws/src`, mounted at `/ws`. Each package has a README
 | Package | Role | Status |
 |---|---|---|
 | [`mycobot_cpp`](../../ros2_ws/src/mycobot_cpp/README.md) | Serial protocol, joint limits, joystick, LCD, teleop logic (no ROS) | done |
-| [`braco_interfaces`](../../ros2_ws/src/braco_interfaces/README.md) | `ArmCommand`, `JointTarget`, `ServoTemperatures`, `ServoVoltages`, `TakeControl`, `MoveToPose` and `MoveCartesian` (actions) | done |
+| [`braco_interfaces`](../../ros2_ws/src/braco_interfaces/README.md) | `ArmCommand`, `JointTarget`, `ServoTemperatures`, `ServoVoltages`, `TakeControl`, `MoveToPose`, `MoveCartesian`, `PickAndPlace` and `ChessMove` (actions) | done |
 | [`braco_driver`](../../ros2_ws/src/braco_driver/README.md) | `arm_driver`, `temperature_monitor` | done |
 | [`braco_hardware`](../../ros2_ws/src/braco_hardware/README.md) | ros2_control plugin of the real arm: joints from `arm_driver`'s `/joint_states`, targets to `/arm/command` as `mission` ([ADR-0004](../decisions/ADR-0004-trajectories-through-arm-driver.md)) | done |
 | [`braco_teleop`](../../ros2_ws/src/braco_teleop/README.md) | `joystick_teleop` | done |
