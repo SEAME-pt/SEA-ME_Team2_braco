@@ -1,0 +1,16 @@
+# Play one chess move with the arm (braco_mission scripts/chess_move.py --serve). The squares come
+# from braco_mission's config/chessboard.yaml, read again for every goal. One goal at a time: a
+# goal sent while one runs is refused. Not cancellable: a move runs to its end or to a failure.
+
+# Goal
+string move               # [piece]<from>[x]<to>, as on the command line: Nf6d5, d7d5, d5xe4
+string captured           # a capture's taken piece (p n b r q k); empty when the move takes nothing
+bool ghost                # true: the motion and the gripper with /move_to_pose and /move_cartesian, no grasp check; false: /pick_and_place
+float64 ghost_lift_m      # ghost: the low point this far above the piece's grasp height; 0: the script's default
+---
+# Result
+bool success              # every step ran
+string message            # why it stopped; the last step on a success
+---
+# Feedback
+string stage              # what runs now, e.g. "1. knight f6 -> d5: down executing"

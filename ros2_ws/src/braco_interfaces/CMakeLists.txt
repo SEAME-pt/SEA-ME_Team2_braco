@@ -16,6 +16,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "action/MoveToPose.action"
   "action/MoveCartesian.action"
   "action/PickAndPlace.action"
+  "action/ChessMove.action"
   DEPENDENCIES std_msgs geometry_msgs
 )
 
