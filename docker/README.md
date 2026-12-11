@@ -42,6 +42,7 @@ Last checked against the code: **2026-12-11**.
 | `docker/scripts/` | Entrypoint, environment, smoke test, installers; `team-domain.sh` (used by `make setup` and `make lint`) |
 | `docker/tests/talker-listener.sh` | The ROS 2 network test (mounted read-only in `dev`) |
 | `docker/tests/team-domain-test.sh` | Tests `team-domain.sh` (run by `make lint`) |
+| `docker/tests/boot-unit-test.sh` | Tests the `braco.service` that `make boot-on` installs on the Jetson and the Pi (run by `make lint`) |
 | `docker/tests/domain-check.sh`, `domain_check.py` | Before MoveIt: right domain, exactly one arm. `make domain-check [TARGET=sim]`, or in the MoveIt shell: `bash /opt/seame/tests/domain-check.sh --target real\|sim` |
 | `docker/systemd/braco.service` | Starts the system at boot (`make boot-on`): `real` on the Jetson (parks before it stops), `mission` on the Raspberry Pi |
 | `ros2_ws/` | The workspace, mounted at `/ws` in every container (`src/` = packages, `bags/` = recordings) |

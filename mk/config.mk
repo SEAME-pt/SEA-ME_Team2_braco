@@ -32,7 +32,8 @@ WS_DIRS := $(WS_SRC) $(WS_BAGS)
 # Files that must be present for the project to work (checked by `make doctor`).
 PROJECT_FILES := $(COMPOSE_BASE) $(ENV_EXAMPLE) $(DOCKERFILE) $(CONFIG_DIR)/colcon-defaults.yaml $(SYSTEMD_UNIT) \
                  $(CONFIG_DIR)/team-domains.tsv $(CONFIG_DIR)/fastdds-pi-cable.xml \
-                 $(addprefix $(TESTS_DIR)/,talker-listener.sh domain-check.sh domain_check.py team-domain-test.sh) \
+                 $(addprefix $(TESTS_DIR)/,talker-listener.sh domain-check.sh domain_check.py team-domain-test.sh \
+                                           boot-unit-test.sh) \
                  $(addprefix $(COMPOSE_DIR)/,nvidia.yml dri.yml rasp.yml) \
                  $(addprefix $(SCRIPTS_DIR)/,apt-install-optional.sh env.sh install-plotjuggler.sh \
                                              install-ros-apt-source.sh ros_entrypoint.sh smoke-test.sh team-domain.sh)
@@ -80,7 +81,7 @@ GPU_FILE := $(filter-out none,$(GPU))
 # MACHINE_STAMP is an included file made from .env, and when make (re)makes an included file it starts over and
 # parses everything again, now with the answer. Host-only commands (help, CI, format, lint) skip it.
 MACHINE_STAMP    := $(DOCKER_DIR)/.machine
-NO_MACHINE_GOALS := help ci ci-image ci-ros format format-check lint fclean role
+NO_MACHINE_GOALS := help ci ci-image ci-ros format format-check lint fclean role _unit
 ifneq ($(filter-out $(NO_MACHINE_GOALS),$(or $(MAKECMDGOALS),help)),)
 -include $(MACHINE_STAMP)
 endif
