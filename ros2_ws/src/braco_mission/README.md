@@ -49,12 +49,13 @@ aborts with a message that starts with `STOP latched in arm_driver`.
 | `settle_s` / `tf_timeout_s` | `0.5` / `1.0` | wait before reading the tcp; TF lookup timeout |
 | `eef_step_m` | `0.005` | straight lines: a `tcp` point every 5 mm, when the goal leaves `eef_step_m` at 0; the lines of pick and place |
 | `approach_height_m` | `0.05` | pick and place: pre-grasp and pre-place this far above the pose, when the goal leaves it at 0 |
-| `gripper` | `sim` | `sim`: `gripper_action_controller` (Gazebo); `real`: `/arm/set_gripper` on `arm_driver`. Anything else: the node does not start. The launch file's `gripper` argument sets it; empty, it follows `real` |
+| `gripper` | `sim` | `sim`: `gripper_action_controller` (Gazebo); `real`: `/arm/set_gripper` and `/arm/get_gripper` on `arm_driver`. Anything else: the node does not start. The launch file's `gripper` argument sets it; empty, it follows `real` |
 | `gripper_joint` | `gripper_controller` | sim: the gripper's master joint |
 | `gripper_open_position` / `gripper_closed_position` | `0.15` / `-0.74` | sim: rad of the master joint. On an object the gripper stalls before closed, which counts as done |
 | `gripper_timeout_s` | `15.0` | longest wait for the gripper to answer and to move: the Gazebo gripper takes ~4 s to close on an object, ~9 s empty |
 | `gripper_settle_s` | `1.5` | real: wait after `/arm/set_gripper` answers, the gripper is still moving |
 | `gripper_held_margin_rad` | `0.05` | sim: a close that stops more than this short of the commanded opening holds an object ([grasp check](#the-grasp-check)) |
+| `gripper_empty_value` / `gripper_open_value` | `10` / `90` | real, 0 closed .. 100 open: after a close, up to the first the gripper is empty, from the second up it did not close ([grasp check](#the-grasp-check)). The node does not start unless 0 <= empty < open <= 100 |
 | `workspace_file` | `""` | the spots and objects of pick-and-place goals by name ([goals by name](#goals-by-name)). Empty: none, goals by name are refused. A file that does not load stops the node. The launch file gives it the package's `config/workspace.yaml` (`workspace_file:=` another one) |
 
 The tolerances are a proposal: the team has not agreed on them yet.
@@ -213,7 +214,7 @@ transformed into the planning frame like a `/move_to_pose` goal. The stages, als
 | Stage | |
 |---|---|
 | `control` | Real arm: take the control once, for the whole sequence, and turn `arm_controller` on |
-| `open` | Open the gripper |
+| `open` | Open the gripper. Real arm: first read its value, and fail here, before anything moves, when there is none |
 | `pre_grasp` | `move_to_pose` to `approach_height_m` above the pick pose (+z of the planning frame) |
 | `approach_pick` | Straight line down to the pick pose: its error is the pick error of the result |
 | `close` | Close the gripper; stalling on the object counts as closed |
@@ -228,8 +229,8 @@ The first stage that fails (no plan, an aborted execution, a pose outside the to
 nothing moves after it, the result names it in `failed_stage` and the control is released. A cancel or a STOP stops
 the move in progress, and no other stage starts; the message starts with the stage and the reason, such as
 `pre_grasp: cancelled (...)`. A goal that cannot run is refused with `failed_stage: goal`. The sequence is in
-`pick_and_place.cpp`, without ROS; the gripper is `gripper_action_controller` in Gazebo and `/arm/set_gripper` on the
-real arm (`gripper` parameter).
+`pick_and_place.cpp`, without ROS; the gripper is `gripper_action_controller` in Gazebo and `arm_driver`'s
+`/arm/set_gripper` and `/arm/get_gripper` on the real arm (`gripper` parameter).
 
 The web page's **Pick & place** view ([web/README.md](../../../web/README.md)) sends the same goal: the two points
 are chosen on a top view of the arm's reach, and the stages and the result are shown to everybody on the page.
@@ -266,11 +267,28 @@ spot and a pose for the same end, or names a spot whose grasp or approach is out
 After `close`, `grasp_check` asks the gripper whether it holds something. In Gazebo, `gripper_action_controller`
 answers where the gripper stopped: more than `gripper_held_margin_rad` short of the commanded opening is an object
 between the fingers (held), at it is nothing (the goal fails with `the gripper closed on nothing`). On 2026-12-09 in
-Gazebo, holding the 20 mm block the gripper stopped at about -0.09 rad, empty at -0.737 (closed is -0.74). The real
-arm cannot tell: `arm_driver` reads no gripper position, so the stage passes and the result has `grasp_checked:
-false` (`placed: ..., grasp not checked`).
+Gazebo, holding the 20 mm block the gripper stopped at about -0.09 rad, empty at -0.737 (closed is -0.74).
 
-It looks only at the moment of the close: an object that slips out later is not seen (see the Gazebo demo below).
+On the real arm it reads `/arm/get_gripper` once the gripper had `gripper_settle_s` to close
+([measured values](../../../docs/hardware/protocol_commands.md#gripper-value)):
+
+| Value after the close | Meaning | The goal |
+|---|---|---|
+| up to `gripper_empty_value` (10) | Nothing between the fingers | fails at `grasp_check` |
+| in between | Held | goes on, `grasp_checked: true` |
+| `gripper_open_value` (90) and up | The gripper did not close: the arm can lose a gripper command | fails at `close`, `the gripper did not close` |
+| none after three reads | It cannot tell | fails at `close`, `no gripper value: ...` |
+
+The value is also read once before the goal moves anything: with none (an `arm_driver` without `/arm/get_gripper`, no
+reply from the arm) the goal fails at `open`. On 2026-12-10 a goal without that check went through the whole sequence on
+the real arm, next to an older `arm_driver`, without knowing whether it held anything. In Gazebo a gripper that gives
+no position lets the goal go on, with `grasp_checked: false`.
+
+`gripper_closed` of the object is not used there: the real gripper only opens or closes fully. An object so thin that
+the gripper closes to 10 or less reads as empty: lower `gripper_empty_value` for it.
+
+The check looks only at the moment of the close: an object that slips out later is not seen (see the Gazebo demo
+below).
 
 ### Demo in Gazebo
 
@@ -339,6 +357,29 @@ Not from a PC: MoveIt on the real arm runs only on the Pi (`make moveit` refuses
 
 Goals as below, with `ROS_DOMAIN_ID=22` (on the Pi, `make run CMD='ros2 action send_goal ...'`). Start with a small move
 near `park`.
+
+### Pick and place on the real arm (2026-12-10)
+
+Real arm (myCobot 280 Jetson Nano, gripper and camera fitted) on the lab bench, `move_group` and this node on a PC over
+Wi-Fi, `velocity_scaling` 0.1, the team's 34 mm cube, `approach_height_m` 0.05 (0.04 in the air). Tolerances widened to
+20 mm and 5° (`position_tolerance_m:=0.02 orientation_tolerance_deg:=5.0`). In order:
+
+| Pick | Place | Result | Gripper after the close | Pick error | Place error |
+|---|---|---|---|---|---|
+| In the air over table A, nothing there | - | failed at `grasp_check`, nothing moved after it | 1 | 6.4 mm | - |
+| `pk1`, no cube | - | failed at `grasp_check`, nothing moved after it | 1 | 9.7 mm | - |
+| `pk1`, cube | `pl2` | `success`, `grasp_checked: true`, cube carried firmly | not recorded | 8.0 mm | 10.0 mm |
+| `pk1`, cube | `pl2` | `success`, `grasp_checked: true`, cube carried firmly | 61, then 59 until the release | 10.2 mm | 9.5 mm |
+
+- With the default 5 mm tolerance each of these goals would have failed before the close, at `approach_pick` at the
+  latest.
+- **STOP while the arm moves:** on a `/move_to_pose` goal turning joint 1 (`velocity_scaling` 0.05, 7.8°/s), upright and
+  away from the tables, STOP from the web page. The last movement in `/joint_states` came 0.23 s after the STOP and
+  0.8° further on, then the arm held still for the 10 s recorded. The goal ended with `STOP latched in arm_driver`, the
+  control was free, and no motion command followed. One run; not tried during a pick and place.
+- **Joint 4 heats up while the arm waits with the motors on.** At zero the gripper hangs to the side of joint 4: it went
+  from 56 to 64 °C in about 3.5 min (`temperature_monitor` parks the arm at 65 °C). Stopped above `pl2` it got to 60 °C.
+  With joint 4 at +40° and the others at 0 it cooled, from 61 to 43 °C in 2 min. Park the arm between runs, or wait there.
 
 ## Run it on the Gazebo arm
 
@@ -466,7 +507,7 @@ camera fitted with the fingers closed, the tool pointing down (tilted by up to a
 | `include/braco_mission/control_guard.hpp` | Releases the control on every path of a goal (both actions) |
 | `include/braco_mission/move_to_pose_node.hpp`, `src/move_to_pose_node.cpp` | `MoveToPoseNode`: `CartesianBackend` with a `MotionGroup`, TF, `/arm/take_control` and the controller manager services, `/arm/stopped`; the three action servers. A library, so tests can run it in-process |
 | `include/braco_mission/gripper.hpp` | `GripperBackend`: open and close the gripper to a fraction, and whether the close holds something, no ROS, faked in tests |
-| `include/braco_mission/ros_gripper.hpp`, `src/ros_gripper.cpp` | `ActionGripper` (`ParallelGripperCommand`, Gazebo) and `ServiceGripper` (`/arm/set_gripper`, real arm), chosen by `make_gripper` from the `gripper` parameter |
+| `include/braco_mission/ros_gripper.hpp`, `src/ros_gripper.cpp` | `ActionGripper` (`ParallelGripperCommand`, Gazebo) and `ServiceGripper` (`/arm/set_gripper` and `/arm/get_gripper`, real arm), chosen by `make_gripper` from the `gripper` parameter |
 | `include/braco_mission/motion_group.hpp` | `MotionGroup`: the MoveIt 2 calls of the node, faked in tests |
 | `include/braco_mission/moveit_motion_group.hpp`, `src/moveit_motion_group.cpp` | `MotionGroup` with MoveIt 2 (`MoveGroupInterface`, `computeCartesianPath`, TOTG) |
 | `src/move_to_pose.cpp` | `main()` only |
@@ -490,9 +531,9 @@ at a time, TF frames and `/arm/take_control`, and `/pick_and_place` with a fake 
 stage, default height, frames, cancel and STOP at a stage, the gripper failing, goals by spot and object name and
 their refusals before any motion. `MoveItMotionGroup` is checked in
 Gazebo.
-`test/test_ros_gripper.cpp` runs both grippers against a fake `gripper_action_controller` and a fake
-`/arm/set_gripper`: commanded positions, abort, reject, timeout and cancel, a refusal, no server, held or empty after
-a close.
+`test/test_ros_gripper.cpp` runs both grippers against a fake `gripper_action_controller` and fake
+`/arm/set_gripper` and `/arm/get_gripper`: commanded positions, abort, reject, timeout and cancel, a refusal, no
+server, held, empty or not closed after a close, and no gripper value.
 `test/test_launch.py` builds `move_to_pose.launch.py` without starting it: one node for the simulation, one for the
 real arm (`real:=true`: real-arm model, `use_control`), the `gripper` and the `workspace_file` each one gets.
 `test/test_mission_launch.py` builds `mission.launch.py` the same way: only the wait for the arm at start, the two

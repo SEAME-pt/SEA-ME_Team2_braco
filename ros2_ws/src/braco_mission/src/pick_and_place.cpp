@@ -167,7 +167,9 @@ PickPlaceOutcome pick_and_place(
     std::function<bool(std::string &)> run;   // false: the message says why
   };
   const std::vector<Stage> sequence = {
-    {stage::OPEN, [&](std::string & m) {return gripper.open(request.gripper_open, m);}},
+    {stage::OPEN, [&](std::string & m) {
+        return gripper.ready(m) && gripper.open(request.gripper_open, m);
+      }},
     {stage::PRE_GRASP, [&](std::string & m) {return pose(over_pick, m);}},
     {stage::APPROACH_PICK, [&](std::string & m) {return line(request.pick, m, &o.pick_error);}},
     {stage::CLOSE, [&](std::string & m) {return gripper.close(request.gripper_closed, grasp, m);}},

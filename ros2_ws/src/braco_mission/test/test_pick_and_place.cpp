@@ -167,6 +167,11 @@ public:
   explicit FakeGripper(Log & log)
   : log_(log) {}
 
+  bool ready(std::string & message) override
+  {
+    if (!is_ready) {message = "no gripper value";}
+    return is_ready;
+  }
   bool open(double fraction, std::string & message) override
   {
     fractions.push_back(fraction);
@@ -183,6 +188,7 @@ public:
     return ok;
   }
 
+  bool is_ready = true;
   Grasp finds = Grasp::Held;          // what a close tells
   std::vector<double> fractions;      // every open and close, in order
 
@@ -316,6 +322,20 @@ TEST_F(PickAndPlaceTest, EmptyCloseStopsAtTheGraspCheck)
   EXPECT_EQ(commands(log_).back(), "release_control");
   EXPECT_EQ(log_.count("close"), 1);
   EXPECT_EQ(log_.count("plan_cartesian"), 1);
+}
+
+TEST_F(PickAndPlaceTest, GripperThatIsNotReadyMovesNothing)
+{
+  gripper_.is_ready = false;
+  const PickPlaceOutcome o = run(request(), real_arm());
+  EXPECT_FALSE(o.success);
+  EXPECT_EQ(o.failed_stage, stage::OPEN);
+  EXPECT_EQ(o.message, "open: no gripper value");
+  // Not even the gripper; the control is released
+  EXPECT_EQ(log_.count("open"), 0);
+  EXPECT_EQ(log_.count("plan"), 0);
+  EXPECT_EQ(log_.count("execute"), 0);
+  EXPECT_EQ(commands(log_).back(), "release_control");
 }
 
 TEST_F(PickAndPlaceTest, GripperThatCannotTellGoesOn)

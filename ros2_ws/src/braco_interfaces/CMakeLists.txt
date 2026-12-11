@@ -11,6 +11,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ArmCommand.msg"
   "msg/ServoTemperatures.msg"
   "msg/ServoVoltages.msg"
+  "srv/GetGripper.srv"
   "srv/TakeControl.srv"
   "action/MoveToPose.action"
   "action/MoveCartesian.action"

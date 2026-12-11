@@ -26,6 +26,7 @@
 //   srv  /arm/power_on               std_srvs/Trigger
 //   srv  /arm/release_servos         std_srvs/Trigger
 //   srv  /arm/set_gripper            std_srvs/SetBool (true = close)
+//   srv  /arm/get_gripper            braco_interfaces/GetGripper (0 closed .. 100 open)
 //   srv  /arm/set_read_only          std_srvs/SetBool (true = rest mode)
 //   pub  /arm/read_only              std_msgs/Bool (latched)
 //   srv  /arm/take_control           braco_interfaces/TakeControl
@@ -66,6 +67,10 @@
 //      teleop node this bounds how far the arm coasts if a client dies.
 // The driver never powers the arm on or moves it by itself.
 //
+// The services write to the port between two steps of that loop. get_gripper is one read, on
+// demand, never polled; it moves nothing, so it also works in rest mode, with a STOP latched
+// and while inactive.
+//
 // Lifecycle (#95): configure opens the port and starts monitoring; only an active driver
 // moves. While inactive, motion, take_control, power_on, set_gripper, release_servos and
 // set_read_only false are refused; STOP, HALT, LED, rest on and release_stop still work.
@@ -90,6 +95,7 @@
 #include "braco_interfaces/msg/arm_command.hpp"
 #include "braco_interfaces/msg/servo_temperatures.hpp"
 #include "braco_interfaces/msg/servo_voltages.hpp"
+#include "braco_interfaces/srv/get_gripper.hpp"
 #include "braco_interfaces/srv/take_control.hpp"
 #include "mycobot.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -131,6 +137,7 @@ private:
   using ArmCommand = braco_interfaces::msg::ArmCommand;
   using ServoTemperatures = braco_interfaces::msg::ServoTemperatures;
   using ServoVoltages = braco_interfaces::msg::ServoVoltages;
+  using GetGripper = braco_interfaces::srv::GetGripper;
   using TakeControl = braco_interfaces::srv::TakeControl;
 
   struct Target
@@ -239,6 +246,7 @@ private:
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr power_srv_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr release_srv_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr gripper_srv_;
+  rclcpp::Service<GetGripper>::SharedPtr get_gripper_srv_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr read_only_srv_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr read_only_pub_;
   rclcpp::Service<TakeControl>::SharedPtr take_control_srv_;

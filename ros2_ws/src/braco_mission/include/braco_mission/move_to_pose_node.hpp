@@ -25,7 +25,8 @@
 //   sub     /arm/stopped (only with `use_control`): a STOP latched in arm_driver while a goal
 //           runs stops MoveIt at once, like a cancel, and the goal fails (ADR-0005, #148)
 //   gripper gripper:=sim  /gripper_action_controller/gripper_cmd (ParallelGripperCommand)
-//           gripper:=real /arm/set_gripper (SetBool), see ros_gripper.hpp (#148)
+//           gripper:=real /arm/set_gripper (SetBool), /arm/get_gripper (GetGripper), see
+//           ros_gripper.hpp
 //
 // A goal is planned with MoveIt 2 (group `arm`, link `tcp`) and executed on arm_controller;
 // then the tcp is read from TF and the error reported. The steps and their order are in
@@ -45,7 +46,8 @@
 // gripper (sim | real, anything else: the node does not start), gripper_joint
 // (gripper_controller), gripper_open_position (0.15) / gripper_closed_position (-0.74, rad, sim),
 // gripper_held_margin_rad (0.05, sim: the grasp check), gripper_timeout_s (15.0),
-// gripper_settle_s (1.5, real), workspace_file (empty: a PickAndPlace goal by name is refused;
+// gripper_settle_s (1.5, real), gripper_empty_value (10) / gripper_open_value (90, real: the
+// grasp check), workspace_file (empty: a PickAndPlace goal by name is refused;
 // a file that does not load: the node does not start, see workspace.hpp).
 //
 // A PickAndPlace goal by name: the spots come from the workspace file in its frame (TF brings

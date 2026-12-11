@@ -125,6 +125,35 @@ TEST_F(FakeArm, ReplyIsFoundAfterNoiseAndOtherFrames) {
     EXPECT_EQ(arm_->isPowerOn(), std::optional<bool>(true));
 }
 
+TEST_F(FakeArm, GripperValueIsOneByte) {
+    // The ends of the range, and what the real gripper reads: 1 closed, 59 on a cube, 98 open
+    for (const int value : {0, 1, 59, 98, 100}) {
+        respond(frame(mc::protocol::GET_GRIPPER_VALUE, {static_cast<uint8_t>(value)}));
+        EXPECT_EQ(arm_->getGripperValue(1), std::optional<int>(value));
+        pty_.wait();
+    }
+}
+
+TEST_F(FakeArm, GripperValueRequestHasNoData) {
+    EXPECT_FALSE(arm_->getGripperValue(1, std::chrono::milliseconds(10)).has_value());
+    EXPECT_EQ(sent(), frame(mc::protocol::GET_GRIPPER_VALUE));
+}
+
+TEST_F(FakeArm, GripperValueOutOfRangeOrWrongSizeGivesNothing) {
+    for (const Bytes& data : {Bytes{101}, Bytes{255}, Bytes{0, 59}}) {
+        respond(frame(mc::protocol::GET_GRIPPER_VALUE, data));
+        EXPECT_FALSE(arm_->getGripperValue(1).has_value());
+        pty_.wait();
+    }
+}
+
+TEST_F(FakeArm, SilentGripperGivesUpAfterTheTimeout) {
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_FALSE(arm_->getGripperValue(1, std::chrono::milliseconds(30)).has_value());
+    // Far under the 500 ms default: arm_driver holds the port, and a STOP, while it waits
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(300));
+}
+
 TEST_F(FakeArm, GetCoordsScalesPositionAndRotation) {
     Bytes data;
     for (int v : {1505, -200, 3000, 9000, -4550, 0}) appendInt16(data, v);
