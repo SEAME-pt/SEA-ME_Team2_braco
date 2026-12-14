@@ -155,6 +155,13 @@ void MoveItMotionGroup::set_velocity_cap(double cap)
   group_.setMaxVelocityScalingFactor(velocity_scaling_);
 }
 
+void MoveItMotionGroup::set_velocity(double scaling)
+{
+  velocity_scaling_ = scaling > 0.0 ?
+    std::min(scaling, config_.max_velocity_scaling) : config_.velocity_scaling;
+  group_.setMaxVelocityScalingFactor(velocity_scaling_);
+}
+
 bool MoveItMotionGroup::execute()
 {
   return static_cast<bool>(group_.execute(plan_));

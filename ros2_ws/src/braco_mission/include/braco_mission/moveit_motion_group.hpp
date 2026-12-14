@@ -44,6 +44,7 @@ public:
   bool execute() override;
   void stop() override;
   void set_velocity_cap(double cap) override;
+  void set_velocity(double scaling) override;
 
 private:
   rclcpp::Logger logger_;

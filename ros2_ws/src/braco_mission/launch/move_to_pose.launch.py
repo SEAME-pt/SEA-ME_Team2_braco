@@ -93,6 +93,7 @@ def move_to_pose_node(config, real, condition):
                 'use_sim_time': not real,   # the simulation runs on Gazebo's /clock
                 'use_control': real,        # ADR-0004: take the control as "mission"
                 'velocity_scaling': scaled('velocity_scaling'),
+                'max_velocity_scaling': scaled('max_velocity_scaling'),
                 'position_tolerance_m': scaled('position_tolerance_m'),
                 'orientation_tolerance_deg': scaled('orientation_tolerance_deg'),
                 'gripper': gripper(real),
@@ -113,6 +114,9 @@ def generate_launch_description():
                               description='true: the real arm (make moveit), false: simulation'),
         DeclareLaunchArgument('velocity_scaling', default_value='0.1',
                               description='MoveIt velocity scaling (ADR-0004: <= 0.1 on the arm)'),
+        DeclareLaunchArgument('max_velocity_scaling', default_value='0.1',
+                              description='the most a goal may ask for in its velocity_scaling '
+                                          '(ADR-0004: <= 0.1 on the arm)'),
         DeclareLaunchArgument('position_tolerance_m', default_value='0.005',
                               description='success: tcp within this distance of the goal'),
         DeclareLaunchArgument('orientation_tolerance_deg', default_value='2.0',

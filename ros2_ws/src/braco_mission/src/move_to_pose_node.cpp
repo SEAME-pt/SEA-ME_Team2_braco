@@ -18,6 +18,7 @@
 
 #include <optional>   // cpplint takes it for a C header: it must come first
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <future>
@@ -82,6 +83,10 @@ MoveToPoseNode::MoveToPoseNode(
   motion_config_.end_effector = declare_parameter<std::string>("end_effector", "tcp");
   settings_.use_control = declare_parameter<bool>("use_control", false);
   motion_config_.velocity_scaling = declare_parameter<double>("velocity_scaling", 0.1);
+  // A goal may ask for more, up to this; never under velocity_scaling
+  motion_config_.max_velocity_scaling = std::max(
+    motion_config_.velocity_scaling,
+    declare_parameter<double>("max_velocity_scaling", motion_config_.velocity_scaling));
   motion_config_.acceleration_scaling = declare_parameter<double>("acceleration_scaling", 0.1);
   motion_config_.planning_time_s = declare_parameter<double>("planning_time_s", 5.0);
   motion_config_.elbow_max_rad = declare_parameter<double>(
@@ -331,6 +336,11 @@ void MoveToPoseNode::run_cartesian(const std::shared_ptr<CartesianGoalHandle> & 
   result->orientation_error_rad = std::nan("");
   const auto & request = *goal->get_goal();
 
+  if (!(request.velocity_scaling >= 0.0 && request.velocity_scaling <= 1.0)) {
+    result->message = "goal refused: velocity_scaling must be in [0, 1] (0: the node's)";
+    finish(goal, result);
+    return;
+  }
   CartesianRequest cartesian;
   cartesian.eef_step_m = request.eef_step_m == 0.0 ? eef_step_m_ : request.eef_step_m;
   cartesian.min_fraction = request.min_fraction == 0.0 ? 1.0 : request.min_fraction;
@@ -348,7 +358,10 @@ void MoveToPoseNode::run_cartesian(const std::shared_ptr<CartesianGoalHandle> & 
   }
 
   if (in_frame) {
+    // The goal's own speed for this goal only
+    motion_group_->set_velocity(request.velocity_scaling);
     const CartesianOutcome o = move_cartesian(*this, cartesian, settings_);
+    motion_group_->set_velocity(0.0);
     result->success = o.success;
     result->fraction = o.fraction;
     result->max_deviation_m = o.max_deviation_m;
@@ -369,9 +382,16 @@ void MoveToPoseNode::run(const std::shared_ptr<GoalHandle> & goal)
   auto result = std::make_shared<MoveToPose::Result>();
   const auto & request = *goal->get_goal();
 
-  std::optional<Pose> target = in_planning_frame(request.target, result->message);
+  std::optional<Pose> target;
+  if (!(request.velocity_scaling >= 0.0 && request.velocity_scaling <= 1.0)) {
+    result->message = "goal refused: velocity_scaling must be in [0, 1] (0: the node's)";
+  } else {
+    target = in_planning_frame(request.target, result->message);
+  }
   if (target) {
+    motion_group_->set_velocity(request.velocity_scaling);   // for this goal only
     const Outcome o = move_to_pose(*this, *target, request.position_only_fallback, settings_);
+    motion_group_->set_velocity(0.0);
     result->success = o.success;
     result->position_error_m = o.error.position_m;
     result->orientation_error_rad = o.error.orientation_rad;
