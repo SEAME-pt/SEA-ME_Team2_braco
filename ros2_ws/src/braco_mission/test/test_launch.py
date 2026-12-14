@@ -63,12 +63,13 @@ def all_parameters(kwargs):
 
 
 def test_arguments(launch):
-    """Declare real (simulation by default), the velocity scaling, tolerances and workspace."""
+    """Declare real (simulation by default), the velocity scalings, tolerances and workspace."""
     ld, _ = launch
     args = {a.name: perform_substitutions(LaunchContext(), a.default_value)
             for a in ld.entities if isinstance(a, DeclareLaunchArgument)}
     workspace = Path(args.pop('workspace_file'))
-    assert args == {'real': 'false', 'velocity_scaling': '0.1', 'position_tolerance_m': '0.005',
+    assert args == {'real': 'false', 'velocity_scaling': '0.1', 'max_velocity_scaling': '0.1',
+                    'position_tolerance_m': '0.005',
                     'orientation_tolerance_deg': '2.0', 'gripper': ''}
     # The package's own file, installed with it
     assert workspace.parts[-3:] == ('braco_mission', 'config', 'workspace.yaml')

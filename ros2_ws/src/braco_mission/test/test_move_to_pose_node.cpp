@@ -117,6 +117,12 @@ public:
     caps_.push_back(cap);
   }
 
+  void set_velocity(double scaling) override
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    velocities_.push_back(scaling);
+  }
+
   void stop() override
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -159,6 +165,11 @@ public:
     std::lock_guard<std::mutex> lock(mutex_);
     return caps_;
   }
+  std::vector<double> velocities()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return velocities_;
+  }
   int executions()
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -171,6 +182,7 @@ private:
   std::vector<Pose> planned_;
   std::vector<bool> position_only_;
   std::vector<double> caps_;
+  std::vector<double> velocities_;
   double eef_step_ = 0.0;
   int executions_ = 0;
   bool stopped_ = false;
@@ -490,6 +502,7 @@ TEST_F(MoveToPoseNodeTest, DeclaresTheDefaultParameters)
   EXPECT_EQ(node->get_parameter("end_effector").as_string(), "tcp");
   EXPECT_FALSE(node->get_parameter("use_control").as_bool());
   EXPECT_DOUBLE_EQ(node->get_parameter("velocity_scaling").as_double(), 0.1);
+  EXPECT_DOUBLE_EQ(node->get_parameter("max_velocity_scaling").as_double(), 0.1);
   EXPECT_DOUBLE_EQ(node->get_parameter("acceleration_scaling").as_double(), 0.1);
   EXPECT_EQ(node->get_parameter("gripper").as_string(), "sim");
   EXPECT_EQ(node->get_parameter("gripper_joint").as_string(), "gripper_controller");
@@ -502,6 +515,18 @@ TEST_F(MoveToPoseNodeTest, KeepsTheElbowUpByDefault)
   start();
   EXPECT_EQ(config_.elbow_joint, "joint3");
   EXPECT_NEAR(config_.elbow_max_rad, 20.0 * M_PI / 180.0, 1e-3);
+}
+
+TEST_F(MoveToPoseNodeTest, MaxVelocityIsAParameterNeverUnderTheDefault)
+{
+  start({rclcpp::Parameter("max_velocity_scaling", 0.3)});
+  EXPECT_DOUBLE_EQ(config_.max_velocity_scaling, 0.3);
+}
+
+TEST_F(MoveToPoseNodeTest, MaxVelocityUnderTheDefaultIsTheDefault)
+{
+  start({rclcpp::Parameter("max_velocity_scaling", 0.05)});
+  EXPECT_DOUBLE_EQ(config_.max_velocity_scaling, 0.1);
 }
 
 TEST_F(MoveToPoseNodeTest, ElbowLimitIsAParameter)
@@ -705,6 +730,43 @@ TEST_F(MoveToPoseNodeTest, LineReachesTheWaypointWithTheDefaultStep)
   EXPECT_EQ(r.code, ResultCode::SUCCEEDED) << r.result->message;
   EXPECT_DOUBLE_EQ(r.result->fraction, 1.0);
   EXPECT_DOUBLE_EQ(fake_->eef_step(), 0.005);   // eef_step_m 0: the node's eef_step_m
+}
+
+TEST_F(MoveToPoseNodeTest, PoseGoalRunsAtItsOwnSpeedThenTheNodes)
+{
+  start();
+  MoveToPose::Goal goal = pose_goal("", TCP);
+  goal.velocity_scaling = 0.3;
+  const auto r = move(goal);
+  EXPECT_EQ(r.code, ResultCode::SUCCEEDED) << r.result->message;
+  EXPECT_EQ(fake_->velocities(), (std::vector<double>{0.3, 0.0}));
+}
+
+TEST_F(MoveToPoseNodeTest, LineGoalRunsAtItsOwnSpeedThenTheNodes)
+{
+  start();
+  MoveCartesian::Goal goal = line_goal("");
+  goal.velocity_scaling = 0.05;
+  const auto r = line(goal);
+  EXPECT_EQ(r.code, ResultCode::SUCCEEDED) << r.result->message;
+  EXPECT_EQ(fake_->velocities(), (std::vector<double>{0.05, 0.0}));
+}
+
+TEST_F(MoveToPoseNodeTest, GoalSpeedOutOfRangeIsRefusedBeforeMoving)
+{
+  start();
+  MoveToPose::Goal pose = pose_goal("", TCP);
+  pose.velocity_scaling = 1.5;
+  const auto p = move(pose);
+  EXPECT_EQ(p.code, ResultCode::ABORTED);
+  EXPECT_TRUE(contains(p.result->message, "velocity_scaling")) << p.result->message;
+  MoveCartesian::Goal straight = line_goal("");
+  straight.velocity_scaling = -0.1;
+  const auto l = line(straight);
+  EXPECT_EQ(l.code, ResultCode::ABORTED);
+  EXPECT_TRUE(contains(l.result->message, "velocity_scaling")) << l.result->message;
+  EXPECT_TRUE(fake_->planned().empty());
+  EXPECT_TRUE(fake_->velocities().empty());
 }
 
 TEST_F(MoveToPoseNodeTest, LineUsesTheGoalStep)
