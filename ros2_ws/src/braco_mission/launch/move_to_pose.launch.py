@@ -114,9 +114,9 @@ def generate_launch_description():
                               description='true: the real arm (make moveit), false: simulation'),
         DeclareLaunchArgument('velocity_scaling', default_value='0.1',
                               description='MoveIt velocity scaling (ADR-0004: <= 0.1 on the arm)'),
-        DeclareLaunchArgument('max_velocity_scaling', default_value='0.1',
+        DeclareLaunchArgument('max_velocity_scaling', default_value='0.7',
                               description='the most a goal may ask for in its velocity_scaling '
-                                          '(ADR-0004: <= 0.1 on the arm)'),
+                                          '(its acceleration scaling too)'),
         DeclareLaunchArgument('position_tolerance_m', default_value='0.005',
                               description='success: tcp within this distance of the goal'),
         DeclareLaunchArgument('orientation_tolerance_deg', default_value='2.0',

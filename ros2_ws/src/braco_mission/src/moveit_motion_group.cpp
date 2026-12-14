@@ -70,6 +70,7 @@ moveit_msgs::msg::Constraints elbow_constraint(const MotionConfig & config)
 MoveItMotionGroup::MoveItMotionGroup(
   const rclcpp::Node::SharedPtr & node, const MotionConfig & config)
 : logger_(node->get_logger()), config_(config), velocity_scaling_(config.velocity_scaling),
+  acceleration_scaling_(config.acceleration_scaling),
   group_(node, config.group)
 {
   group_.setEndEffectorLink(config_.end_effector);
@@ -128,7 +129,7 @@ CartesianPlan MoveItMotionGroup::plan_cartesian(
   trajectory.setRobotTrajectoryMsg(*start_state, path);
   trajectory_processing::TimeOptimalTrajectoryGeneration totg;
   if (!totg.computeTimeStamps(
-      trajectory, velocity_scaling_, config_.acceleration_scaling))
+      trajectory, velocity_scaling_, acceleration_scaling_))
   {
     out.fraction = -1.0;
     message = "time parameterisation (TOTG) failed";
@@ -157,9 +158,13 @@ void MoveItMotionGroup::set_velocity_cap(double cap)
 
 void MoveItMotionGroup::set_velocity(double scaling)
 {
+  // A goal's speed sets its acceleration too: at the node's 0.1 a fast trip would spend most
+  // of its time speeding up, and a slow line near a piece starts and stops more gently
   velocity_scaling_ = scaling > 0.0 ?
     std::min(scaling, config_.max_velocity_scaling) : config_.velocity_scaling;
+  acceleration_scaling_ = scaling > 0.0 ? velocity_scaling_ : config_.acceleration_scaling;
   group_.setMaxVelocityScalingFactor(velocity_scaling_);
+  group_.setMaxAccelerationScalingFactor(acceleration_scaling_);
 }
 
 bool MoveItMotionGroup::execute()

@@ -49,7 +49,8 @@ public:
 private:
   rclcpp::Logger logger_;
   MotionConfig config_;
-  double velocity_scaling_;   // config_.velocity_scaling, or lower under a cap
+  double velocity_scaling_;   // config_.velocity_scaling, lower under a cap, or a goal's
+  double acceleration_scaling_;   // config_.acceleration_scaling, or a goal's
   moveit::planning_interface::MoveGroupInterface group_;
   moveit::planning_interface::MoveGroupInterface::Plan plan_;
 };

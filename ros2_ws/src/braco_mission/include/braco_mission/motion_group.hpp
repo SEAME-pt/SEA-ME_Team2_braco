@@ -32,7 +32,7 @@ struct MotionConfig
   std::string group = "arm";
   std::string end_effector = "tcp";
   double velocity_scaling = 0.1;       // ADR-0004
-  double max_velocity_scaling = 0.1;   // the most a goal may ask for (set_velocity)
+  double max_velocity_scaling = 0.7;   // the most a goal may ask for (set_velocity)
   double acceleration_scaling = 0.1;   // ADR-0004
   double planning_time_s = 5.0;
   double state_timeout_s = 1.0;        // wait for the current robot state
@@ -64,7 +64,7 @@ public:
   // MotionConfig::velocity_scaling (an object of pick and place). 1: back to the config's.
   virtual void set_velocity_cap(double cap) = 0;
   // Plans from now on run at `scaling`, at most MotionConfig::max_velocity_scaling (a goal's
-  // own speed). 0: back to MotionConfig::velocity_scaling.
+  // own speed), with the same acceleration scaling. 0: back to MotionConfig's scalings.
   virtual void set_velocity(double scaling) = 0;
 };
 

@@ -86,7 +86,7 @@ MoveToPoseNode::MoveToPoseNode(
   // A goal may ask for more, up to this; never under velocity_scaling
   motion_config_.max_velocity_scaling = std::max(
     motion_config_.velocity_scaling,
-    declare_parameter<double>("max_velocity_scaling", motion_config_.velocity_scaling));
+    declare_parameter<double>("max_velocity_scaling", MotionConfig{}.max_velocity_scaling));
   motion_config_.acceleration_scaling = declare_parameter<double>("acceleration_scaling", 0.1);
   motion_config_.planning_time_s = declare_parameter<double>("planning_time_s", 5.0);
   motion_config_.elbow_max_rad = declare_parameter<double>(

@@ -90,8 +90,8 @@ REAL_GRIPPER_CLOSE_S = 3.0
 # let go of the piece (2026-12-11). The wait puts the sag before the gripper.
 SETTLE_MIN_S, SETTLE_RAD, SETTLE_WINDOW_S, SETTLE_TIMEOUT_S = 1.0, 0.002, 0.5, 3.0
 # --ghost speeds (MoveToPose / MoveCartesian velocity_scaling): slow near the pieces (the lines
-# down and up), fast between the squares. move_to_pose caps a goal at its max_velocity_scaling:
-# 0.1 by default (ADR-0004), so the trips run at 0.1 until that is raised.
+# down and up), fast between the squares. move_to_pose caps a goal at its max_velocity_scaling
+# (0.7 by default) and gives it the same acceleration scaling.
 NEAR_VELOCITY = 0.05
 TRIP_VELOCITY = 0.3
 LINE_TRIES = 3   # --ghost: a line down or up whose execution fails is planned again
