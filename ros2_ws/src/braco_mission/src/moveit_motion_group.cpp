@@ -161,7 +161,8 @@ void MoveItMotionGroup::set_velocity(double scaling)
   // A goal's speed sets its acceleration too: at the node's 0.1 a fast trip would spend most
   // of its time speeding up, and a slow line near a piece starts and stops more gently
   velocity_scaling_ = scaling > 0.0 ?
-    std::min(scaling, config_.max_velocity_scaling) : config_.velocity_scaling;
+    std::clamp(scaling, config_.velocity_scaling, config_.max_velocity_scaling) :
+    config_.velocity_scaling;
   acceleration_scaling_ = scaling > 0.0 ? velocity_scaling_ : config_.acceleration_scaling;
   group_.setMaxVelocityScalingFactor(velocity_scaling_);
   group_.setMaxAccelerationScalingFactor(acceleration_scaling_);

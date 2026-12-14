@@ -63,8 +63,9 @@ public:
   // Plans from now on run at no more than `cap` velocity scaling: the lower of `cap` and
   // MotionConfig::velocity_scaling (an object of pick and place). 1: back to the config's.
   virtual void set_velocity_cap(double cap) = 0;
-  // Plans from now on run at `scaling`, at most MotionConfig::max_velocity_scaling (a goal's
-  // own speed), with the same acceleration scaling. 0: back to MotionConfig's scalings.
+  // Plans from now on run at `scaling`, between MotionConfig::velocity_scaling and
+  // max_velocity_scaling (a goal's own speed), with the same acceleration scaling. 0: back to
+  // MotionConfig's scalings.
   virtual void set_velocity(double scaling) = 0;
 };
 
