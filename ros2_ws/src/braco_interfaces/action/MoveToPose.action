@@ -3,6 +3,7 @@
 # Goal
 geometry_msgs/PoseStamped target   # empty frame_id: the planning frame (world). Orientation all 0: position only
 bool position_only_fallback        # the full pose has no plan (e.g. no IK): try its position only
+float64 velocity_scaling          # this goal's velocity scaling, in (0, 1], at most the node's max_velocity_scaling; 0: the node's velocity_scaling
 ---
 # Result
 bool success                       # reached within the node's tolerances

@@ -6,6 +6,7 @@ std_msgs/Header header             # frame of every waypoint; empty frame_id: th
 geometry_msgs/Pose[] waypoints     # orientation all 0: keep the tcp orientation at the start
 float64 eef_step_m                 # metres between two tcp points of the path; 0: the node's default (0.005)
 float64 min_fraction               # below this share of the path planned nothing moves; 0: 1.0 (the whole path)
+float64 velocity_scaling          # this goal's velocity scaling, in (0, 1], at most the node's max_velocity_scaling; 0: the node's velocity_scaling
 ---
 # Result
 bool success                       # the whole move ran and the tcp is within the node's tolerances
