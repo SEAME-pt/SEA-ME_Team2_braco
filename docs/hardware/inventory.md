@@ -29,3 +29,11 @@ The parts braco received, with photos, the arm's serial number and its firmware 
 - 1 Clamp: <br><img src="https://drive.google.com/thumbnail?id=1rRcf5_IZUFzcOsgxeNxTbWf5blCRBw8i&sz=w1000" width="260"></br>
 - 1 Hex key: <br><img src="https://drive.google.com/thumbnail?id=1TnYxUlDumaaVGE4uhuCez9VIJegOiyBe&sz=w1000" width="260"></br>
 - Assortment of LEGO-standard connectors
+
+## Raspberry Pi 5
+Board details, power and cabling: [raspberry-pi.md](raspberry-pi.md). Photos not added yet.
+- 1 Raspberry Pi 5 Model B, 16 GB
+- 1 microSD card (117 GB usable)
+- 1 Ethernet cable, Raspberry Pi ↔ Jetson
+- 1 Power supply: official Raspberry Pi 27 W USB-C (5.1 V / 5 A)
+- 1 Case, 3D-printed to fit the Raspberry Pi 5
