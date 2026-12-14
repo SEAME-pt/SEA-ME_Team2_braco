@@ -56,6 +56,8 @@ directly: no /pick_and_place, so no grasp check; a move that ends outside the no
 goes on (the real arm misses it by 6 to 10 mm). The low point is --ghost-lift-mm (default 18)
 above the piece's grasp height. The gripper: on the real arm (/arm/set_gripper present) it can
 only open or close fully; in Gazebo it closes to GHOST_CLOSE (0 closed .. 1 open), not fully.
+Both squares are checked before the arm moves. The lines down and up run at NEAR_VELOCITY, the
+trips over the squares at TRIP_VELOCITY (each capped by move_to_pose's max_velocity_scaling).
 """
 
 import argparse
@@ -87,6 +89,11 @@ REAL_GRIPPER_CLOSE_S = 3.0
 # after the last motion command, and the arm sags a few mm then: it did so right as the gripper
 # let go of the piece (2026-12-11). The wait puts the sag before the gripper.
 SETTLE_MIN_S, SETTLE_RAD, SETTLE_WINDOW_S, SETTLE_TIMEOUT_S = 1.0, 0.002, 0.5, 3.0
+# --ghost speeds (MoveToPose / MoveCartesian velocity_scaling): slow near the pieces (the lines
+# down and up), fast between the squares. move_to_pose caps a goal at its max_velocity_scaling:
+# 0.1 by default (ADR-0004), so the trips run at 0.1 until that is raised.
+NEAR_VELOCITY = 0.05
+TRIP_VELOCITY = 0.3
 LINE_TRIES = 3   # --ghost: a line down or up whose execution fails is planned again
 LINE_SEEDS = 12  # IK solutions at the top tried for the line down; one that plans keeps the tilt
 
@@ -329,7 +336,7 @@ def line_checker(node, frame):
             r.group_name, r.ik_link_name, r.avoid_collisions = 'arm', 'tcp', True
             r.pose_stamped.header.frame_id = frame
             r.pose_stamped.pose = pose(top, q)
-            r.timeout.nanosec = 200_000_000
+            r.timeout.nanosec = 100_000_000   # a seed that has no solution costs all of it
             if seed:
                 r.robot_state.joint_state.name = joints
                 r.robot_state.joint_state.position = [rng.uniform(-2.5, 2.5) for _ in joints]
@@ -543,6 +550,7 @@ def run_ghost(board, steps, approach_height_m, lift_m):
             move = MoveCartesian.Goal()
             move.header.frame_id = board['frame']
             move.min_fraction = 0.0   # 0: the whole line
+            move.velocity_scaling = NEAR_VELOCITY
             w = Pose()
             w.position.x, w.position.y, w.position.z = x, y, z
             # The tool orientation spelled out: the real arm stops ~2 deg off it, and a line
@@ -560,14 +568,25 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                 say('   %s: %s: again' % (label, result.message))
                 time.sleep(0.5)
 
-        def visit(name, xyz):
-            """Over the square, down, the gripper, up; '' when done, else why it stopped."""
+        def ends(xyz):
             x, y, z = xyz
             low = [x, y, z + lift_m]
-            top = [x, y, low[2] + approach_height_m]
-            for deg in TILTS_DEG:
+            return low, [x, y, low[2] + approach_height_m]
+
+        def first_tilt(xyz):
+            """Return the first tilt of TILTS_DEG whose line down plans at xyz, or None."""
+            low, top = ends(xyz)
+            return next((d for d in TILTS_DEG
+                         if line_ok(low, top, tilted(board['orientation'], xyz[0], xyz[1], d))),
+                        None)
+
+        def visit(name, xyz, first):
+            """Over the square, down, the gripper, up; '' when done, else why it stopped."""
+            x, y, z = xyz
+            low, top = ends(xyz)
+            for deg in [first] + [d for d in TILTS_DEG if d != first]:
                 q = tilted(board['orientation'], x, y, deg)
-                if not line_ok(low, top, q):
+                if deg != first and not line_ok(low, top, q):   # first: checked already
                     continue
                 say('   %s tilted %+d deg' % (name, deg))
                 goal = MoveToPose.Goal()
@@ -575,6 +594,7 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                 p = goal.target.pose
                 p.position.x, p.position.y, p.position.z = top
                 p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w = q
+                goal.velocity_scaling = TRIP_VELOCITY
                 result = call(node, to_pose, goal, 'over the ' + name)
                 if result is None:
                     return 'goal refused'
@@ -604,10 +624,21 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                 return ''
             return 'no tilt of %s reaches it' % (list(TILTS_DEG),)
 
+        # Every square checked before anything moves: a place that cannot be reached is refused
+        # with the piece still on the board, and the arm does not stop to plan with the piece up
+        # (the check took ~5 s there).
+        firsts = {}
+        for i, step in enumerate(steps, 1):
+            for name in ('pick', 'place'):
+                firsts[i, name] = first_tilt(step[name])
+                if firsts[i, name] is None:
+                    say('%d. %s: the %s: no tilt of %s reaches it, nothing moved'
+                        % (i, step['what'], name, list(TILTS_DEG)))
+                    return 1
         for i, step in enumerate(steps, 1):
             say('%d. %s (ghost) ...' % (i, step['what']))
             for name in ('pick', 'place'):
-                why = visit(name, step[name])
+                why = visit(name, step[name], firsts[i, name])
                 if why:
                     say('   %s: %s' % (name, why))
                     return 1
