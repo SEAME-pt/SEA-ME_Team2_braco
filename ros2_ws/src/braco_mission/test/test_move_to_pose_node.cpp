@@ -502,7 +502,7 @@ TEST_F(MoveToPoseNodeTest, DeclaresTheDefaultParameters)
   EXPECT_EQ(node->get_parameter("end_effector").as_string(), "tcp");
   EXPECT_FALSE(node->get_parameter("use_control").as_bool());
   EXPECT_DOUBLE_EQ(node->get_parameter("velocity_scaling").as_double(), 0.1);
-  EXPECT_DOUBLE_EQ(node->get_parameter("max_velocity_scaling").as_double(), 0.1);
+  EXPECT_DOUBLE_EQ(node->get_parameter("max_velocity_scaling").as_double(), 0.7);
   EXPECT_DOUBLE_EQ(node->get_parameter("acceleration_scaling").as_double(), 0.1);
   EXPECT_EQ(node->get_parameter("gripper").as_string(), "sim");
   EXPECT_EQ(node->get_parameter("gripper_joint").as_string(), "gripper_controller");
