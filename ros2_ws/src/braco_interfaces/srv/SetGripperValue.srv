@@ -1,0 +1,8 @@
+# /arm/set_gripper_value on arm_driver: move the gripper to an opening, 0 (closed) .. 100 (fully
+# open). An object between the fingers stops them before a smaller value; the closer the value
+# is to where they stop, the less they squeeze. Answers once the command is sent, the gripper
+# still moving.
+uint8 value      # 0 .. 100; more is refused
+---
+bool success
+string message
