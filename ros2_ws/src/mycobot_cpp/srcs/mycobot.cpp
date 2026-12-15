@@ -278,6 +278,11 @@ void MyCobot280::setGripperState(int state, int speed) {
     sendCommand(protocol::SET_GRIPPER_STATE, data);
 }
 
+void MyCobot280::setGripperValue(int value, int speed) {
+    const int v = std::clamp(value, 0, GRIPPER_VALUE_MAX);
+    sendCommand(protocol::SET_GRIPPER_VALUE, {static_cast<uint8_t>(v), clampSpeed(speed)});
+}
+
 std::optional<int> MyCobot280::getGripperValue(int retries, std::chrono::milliseconds timeout) {
     auto data = query(protocol::GET_GRIPPER_VALUE, 1, retries, timeout);
     if (!data || (*data)[0] > GRIPPER_VALUE_MAX) return std::nullopt;

@@ -34,7 +34,7 @@ target_link_libraries(my_node mycobot_cpp::mycobot_cpp)
 
 **Stand-alone tools** (`srcs/`, built by the `Makefile` next to `CMakeLists.txt`, not by colcon): `zero`, `park`,
 `joystick_all_joints`, `joystick_display`, `pid_tool`, `temps_lcd`. They open the serial port themselves, so run
-`make down` first. Prefer `make zero`, `make park` and `make temps`, which go through `arm_driver`.
+`make down` first. Prefer `make idle`, `make zero`, `make park` and `make temps`, which go through `arm_driver`.
 
 ```bash
 cd ros2_ws/src/mycobot_cpp && make && ./temps_lcd

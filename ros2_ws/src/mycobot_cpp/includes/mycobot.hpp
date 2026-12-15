@@ -46,12 +46,14 @@ constexpr JointLimits JOINT_LIMITS = {{
     {-178.0, 178.0},  // J6
 }};
 
-// Fixed poses, shared by zero, park and the ROS 2 nodes of braco_bringup.
+// Fixed poses, shared by zero, idle, park and the ROS 2 nodes of braco_bringup.
 // Park folds the arm (wrist 160 mm above the table); J3 -148 is just inside its limit.
 constexpr Angles ZERO_ANGLES = {0, 0, 0, 0, 0, 0};
+// Idle: zero with the wrist (J5) bent 40 deg, where the arm waits between tasks (make idle).
+constexpr Angles IDLE_ANGLES = {0, 0, 0, 0, 40, 0};
 constexpr Angles PARK_ANGLES = {0, 131, -148, 146, 4.5, 0};
 
-// Speed (1..100) and arrival tolerance used by every zero / park move, stand-alone and ROS 2.
+// Speed (1..100) and arrival tolerance used by every zero / idle / park move, stand-alone and ROS 2.
 constexpr int MOVE_SPEED = 30;
 constexpr double POSE_TOLERANCE_DEG = 2.0;
 
@@ -104,6 +106,7 @@ constexpr uint8_t IS_MOVING = 0x2B;
 
 constexpr uint8_t GET_GRIPPER_VALUE = 0x65;
 constexpr uint8_t SET_GRIPPER_STATE = 0x66;
+constexpr uint8_t SET_GRIPPER_VALUE = 0x67;
 constexpr uint8_t SET_COLOR = 0x6A;
 
 // Servo configuration. VERIFY these two before using the PID methods:
@@ -247,6 +250,8 @@ public:
 
     // ---- Gripper and Atom LED ----------------------------------------------
     void setGripperState(int state, int speed);  // 0 = open, 1 = close
+    // To an opening, 0 (closed) .. GRIPPER_VALUE_MAX (clamped); an object stops it before.
+    void setGripperValue(int value, int speed);
     // How open the gripper is, 0 (closed) .. GRIPPER_VALUE_MAX; an object stops it in between.
     // Reading moves nothing. nullopt if there is no valid reply, or the value is out of range (the
     // reply has no checksum). Leave a pause after setGripperState(): a read sent right behind it
