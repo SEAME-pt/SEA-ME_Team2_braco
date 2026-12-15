@@ -58,8 +58,8 @@ over a square the tcp is at least GHOST_TRAVEL_M[0] above the board (the next on
 of reach). The gripper: on the real arm (/arm/set_gripper present) it closes fully, then eases to
 where the fingers stopped, and opens to REAL_GRIPPER_OPEN (with /arm/set_gripper_value; without it,
 fully); in Gazebo it closes to GHOST_CLOSE (0 closed .. 1 open), not fully. Both squares are
-checked before the arm moves. The lines down and up run at NEAR_VELOCITY, the trips over the
-squares at TRIP_VELOCITY (each capped by move_to_pose's max_velocity_scaling).
+checked before the arm moves. The lines down run at DOWN_VELOCITY, up at UP_VELOCITY, the trips
+over the squares at TRIP_VELOCITY (each capped by move_to_pose's max_velocity_scaling).
 """
 
 import argparse
@@ -90,10 +90,12 @@ GHOST_RELEASE_M = 0.005
 GHOST_CLOSE = 0.4      # --ghost in Gazebo: close to this fraction, 0 closed .. 1 open
 # Gazebo's gripper (braco_mission's gripper defaults): the master joint at fraction 1 and 0
 SIM_GRIPPER_JOINT, SIM_OPEN_RAD, SIM_CLOSED_RAD = 'gripper_controller', 0.15, -0.74
-REAL_GRIPPER_SETTLE_S = 1.5   # the real gripper still moves after /arm/set_gripper answers
+# The real gripper still moves after /arm/set_gripper answers: 1.5 s to fully open, 0.8 s to
+# REAL_GRIPPER_OPEN (2026-12-15).
+REAL_GRIPPER_SETTLE_S = 0.8
 # --ghost: wait this long after closing before going up: 1.5 s left the real gripper loose on the
-# piece (2026-12-11)
-REAL_GRIPPER_CLOSE_S = 3.0
+# piece (2026-12-11); 3 s held it, 2 s since the grip is eased afterwards (2026-12-15).
+REAL_GRIPPER_CLOSE_S = 2.0
 # --ghost, real arm with /arm/set_gripper_value: open only to REAL_GRIPPER_OPEN (0 closed .. 100
 # open), wide enough for the small pieces of the 2026-12-15 set. After a close, the gripper goes
 # back to where the fingers stopped minus REAL_GRIPPER_HOLD: a full close kept squeezing and the
@@ -101,19 +103,21 @@ REAL_GRIPPER_CLOSE_S = 3.0
 REAL_GRIPPER_OPEN = 50
 REAL_GRIPPER_HOLD = 3
 # --ghost: after the last step the arm goes to the idle pose (degrees, joint1 .. joint6), the same
-# as `make idle` on the Jetson: zero with the wrist bent, clear of the board.
-IDLE_DEG = (0.0, 0.0, 0.0, 0.0, 40.0, 0.0)
+# as `make idle` on the Jetson: zero with joint 4 bent 40 deg, clear of the board.
+IDLE_DEG = (0.0, 0.0, 0.0, 40.0, 0.0, 0.0)
 # --ghost: at the bottom the gripper waits SETTLE_MIN_S, then until no joint moved more than
 # SETTLE_RAD in SETTLE_WINDOW_S (at most SETTLE_TIMEOUT_S more). arm_driver stops the arm 300 ms
 # after the last motion command, and the arm sags a few mm then: it did so right as the gripper
-# let go of the piece (2026-12-11). The wait puts the sag before the gripper.
-SETTLE_MIN_S, SETTLE_RAD, SETTLE_WINDOW_S, SETTLE_TIMEOUT_S = 1.0, 0.002, 0.5, 3.0
-# --ghost speeds (MoveToPose / MoveCartesian velocity_scaling): slow near the pieces (the lines
-# down and up), fast between the squares. move_to_pose caps a goal at its max_velocity_scaling
-# (0.7 by default), never runs it under its velocity_scaling (0.1), and gives it the same
-# acceleration scaling.
-NEAR_VELOCITY = 0.1
-TRIP_VELOCITY = 0.3
+# let go of the piece (2026-12-11). The wait puts the sag before the gripper. 1.0 s and 0.5 s
+# windows made a square take 10-14 s with the rest (2026-12-15).
+SETTLE_MIN_S, SETTLE_RAD, SETTLE_WINDOW_S, SETTLE_TIMEOUT_S = 0.3, 0.002, 0.3, 3.0
+# --ghost speeds (MoveToPose / MoveCartesian velocity_scaling): slower down to the pieces, faster
+# up and between the squares. move_to_pose caps a goal at its max_velocity_scaling (0.7 by
+# default), never runs it under its velocity_scaling (0.1), and gives it the same acceleration
+# scaling. 0.1 down and up and 0.3 between the squares: a capture took over 80 s (2026-12-15).
+DOWN_VELOCITY = 0.2
+UP_VELOCITY = 0.3
+TRIP_VELOCITY = 0.5
 LINE_TRIES = 3   # --ghost: a line down or up whose execution fails is planned again
 LINE_SEEDS = 12  # IK solutions at the top tried for the line down; one that plans keeps the tilt
 
@@ -257,6 +261,7 @@ def plan(board, move):
             'place': list(board['discard']),
             'board_z': {'pick': square_centre(board, move['to'])[2],
                         'place': board['discard'][2]},
+            'drop': True,   # --ghost lets it fall from over the discard spot
         })
     steps.append({
         'what': '%s %s -> %s' % (PIECE_NAMES[move['piece']], move['from'], move['to']),
@@ -265,6 +270,7 @@ def plan(board, move):
                                         place_offset(board, move['to']))],
         'board_z': {'pick': square_centre(board, move['from'])[2],
                     'place': square_centre(board, move['to'])[2]},
+        'drop': False,
     })
     return steps
 
@@ -595,11 +601,11 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                 return True
             return False
 
-        def line_to(x, y, z, q, label):
+        def line_to(x, y, z, q, label, velocity):
             move = MoveCartesian.Goal()
             move.header.frame_id = board['frame']
             move.min_fraction = 0.0   # 0: the whole line
-            move.velocity_scaling = NEAR_VELOCITY
+            move.velocity_scaling = velocity
             w = Pose()
             w.position.x, w.position.y, w.position.z = x, y, z
             # The tool orientation spelled out: the real arm stops ~2 deg off it, and a line
@@ -656,8 +662,21 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                         return d, board_z + travel
             return None
 
-        def visit(name, xyz, first):
-            """Over the square, down, the gripper, up; '' when done, else why it stopped."""
+        is_open = [False]   # the gripper, as last set here: a pick after a place skips opening
+
+        def grip(fraction):
+            if fraction >= 1.0 and is_open[0]:
+                return ''
+            why = gripper(fraction)
+            is_open[0] = fraction >= 1.0 and not why
+            return why
+
+        def visit(name, xyz, first, drop=False):
+            """
+            Over the square, down, the gripper, up; '' when done, else why it stopped.
+
+            drop: let the piece fall from over the square, without the line down.
+            """
             x, y, z = xyz
             first, top_z = first
             low, top = ends(xyz, name, top_z)
@@ -682,11 +701,14 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                 # The real arm ends a fast trip still catching up (10 mm off, 2026-12-15): a line
                 # down started then left the wrist 18 deg behind, and the controller aborted it.
                 settled()
+                if drop:
+                    why = grip(1.0)
+                    return 'drop: ' + why if why else ''
                 if name == 'pick':
-                    why = gripper(1.0)
+                    why = grip(1.0)
                     if why:
                         return 'open the gripper: ' + why
-                result = line_to(x, y, low[2], q, 'down')
+                result = line_to(x, y, low[2], q, 'down', DOWN_VELOCITY)
                 if result is None:
                     return 'goal refused'
                 if not moved(result, 'down'):
@@ -695,10 +717,10 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                         continue   # below min_fraction nothing moved
                     return 'down: ' + result.message
                 settled()   # the gripper only once the arm stands still at the bottom
-                why = gripper(GHOST_CLOSE if name == 'pick' else 1.0)
+                why = grip(GHOST_CLOSE if name == 'pick' else 1.0)
                 if why:
                     return 'the gripper: ' + why
-                result = line_to(x, y, top[2], q, 'up')
+                result = line_to(x, y, top[2], q, 'up', UP_VELOCITY)
                 if result is None or not moved(result, 'up'):
                     return 'up: ' + (result.message if result else 'goal refused')
                 return ''
@@ -718,7 +740,8 @@ def run_ghost(board, steps, approach_height_m, lift_m):
         for i, step in enumerate(steps, 1):
             say('%d. %s (ghost) ...' % (i, step['what']))
             for name in ('pick', 'place'):
-                why = visit(name, step[name], firsts[i, name])
+                why = visit(name, step[name], firsts[i, name],
+                            drop=name == 'place' and step.get('drop', False))
                 if why:
                     say('   %s: %s' % (name, why))
                     return 1
