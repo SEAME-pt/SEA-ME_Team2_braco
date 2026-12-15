@@ -58,16 +58,18 @@ checks:
 # Pre-grasp and pre-place this far above the grasp (the node's approach_height_m).
 approach_height_m: 0.06
 
-# The tcp this far above the board at the grasp and at the release, per piece type.
-# UNMEASURED: placeholders, about the middle of a piece of a small set. Measure the pieces and
-# check them on the real arm before trusting a grasp.
+# The tcp this far above the board at the grasp and at the release, per piece type. The set in
+# use since 2026-12-15, whole heights (ruler): pawn 17.5 mm, knight 20, bishop 21, rook 15,
+# queen 22, king 27. Every piece is taken at the same height, low enough for the rook, the
+# shortest. --ghost goes GHOST_LIFT_M (18 mm) higher: the corners were read without the 16.3 mm
+# camera plate the model has, so the real tip ends about 2 mm above this.
 pieces:
-  p: {grasp_height_m: 0.015}
-  n: {grasp_height_m: 0.020}
-  b: {grasp_height_m: 0.020}
-  r: {grasp_height_m: 0.018}
-  q: {grasp_height_m: 0.025}
-  k: {grasp_height_m: 0.025}
+  p: {grasp_height_m: 0.008}
+  n: {grasp_height_m: 0.008}
+  b: {grasp_height_m: 0.008}
+  r: {grasp_height_m: 0.008}
+  q: {grasp_height_m: 0.008}
+  k: {grasp_height_m: 0.008}
 
 # Where a captured piece goes, beside the board, as the tcp over the table (x, y, z in `frame`).
 # null: not measured yet, so a capture is refused.
