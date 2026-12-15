@@ -1,7 +1,7 @@
 // 3D view of the arm, driven by the live joint angles.
 //
 // The arm is braco_description's URDF and meshes (arm-model.js), the model RViz and Gazebo draw: the
-// floor is the table surface, and the gripper's fingers are fixed open, as on the real arm's model.
+// floor is the table surface. The fingers follow the gripper's value, and are open while it is unknown.
 //
 // Each joint has a ring around its axis in the joint's colour (same colours as the joint cards and the
 // chart), red outside the limits, and a floating label. The tool tip (tcp) leaves a fading trail.
@@ -78,7 +78,7 @@ export function createArm3D(container) {
   robot.rotation.x = -Math.PI / 2;
   robot.scale.setScalar(SCALE);
   scene.add(robot);
-  let arm = null;       // { joints, rings, tcp } once the meshes are here
+  let arm = null;       // { joints, gripper, rings, tcp } once the meshes are here
   let disposed = false;
 
   const status = document.createElement("div");
@@ -98,7 +98,7 @@ export function createArm3D(container) {
       });
       links.tcp.add(new THREE.AxesHelper(0.045));   // red X, green Y, blue Z of the tool
       robot.add(root);
-      arm = { joints: chain, rings, tcp: links.tcp };
+      arm = { joints: chain, gripper: joints.gripper_controller, rings, tcp: links.tcp };
       status.remove();
     })
     .catch((e) => {
@@ -201,6 +201,7 @@ export function createArm3D(container) {
   // ---- Animation --------------------------------------------------------------
   const target = [0, 0, 0, 0, 0, 0];
   const current = [0, 0, 0, 0, 0, 0];
+  const gripper = { target: 1, current: 1 };   // 0 closed .. 1 open
   const lookAt = new THREE.Vector3(0, 2.8, 0);
   const tmp = new THREE.Vector3();
   let raf = 0;
@@ -215,6 +216,11 @@ export function createArm3D(container) {
       ringMats[i].color.set(outside ? 0xff0000 : COLORS[i]);
       ringMats[i].emissive.set(outside ? 0xff0000 : COLORS[i]);
       ringMats[i].emissiveIntensity = outside ? 0.9 : 0.15;
+    }
+    gripper.current += (gripper.target - gripper.current) * 0.1;
+    if (arm) {
+      const { lower, upper } = arm.gripper;   // closed, open
+      arm.gripper.setAngle(lower + (upper - lower) * gripper.current);
     }
     // ease the camera towards the chosen view; shortest way round for yaw
     const dy = Math.atan2(Math.sin(goal.yaw - view.yaw), Math.cos(goal.yaw - view.yaw));
@@ -250,6 +256,7 @@ export function createArm3D(container) {
       if (!angles) return;
       angles.forEach((a, i) => { target[i] = a; });
     },
+    setGripper(percent) { gripper.target = percent == null ? 1 : percent / 100; },
     setView(name) {
       if (VIEWS[name]) Object.assign(goal, VIEWS[name]);
     },

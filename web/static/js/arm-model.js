@@ -1,7 +1,7 @@
 // The arm's 3D model: braco_description's URDF and meshes (GET /model/...), the same files RViz and
 // Gazebo draw, as a three.js tree. Metres, Z-up, in the URDF's `world` frame (the table surface).
 //
-// Only what our URDF uses: fixed and revolute joints, one COLLADA mesh per visual. Another joint type
+// Only what our URDF uses: fixed and revolute joints (mimic too, for the gripper), one COLLADA mesh per visual. Another joint type
 // or shape throws, so a change to the model cannot draw a wrong arm in silence.
 
 import * as THREE from "three";
@@ -73,7 +73,7 @@ async function load() {
 }
 
 // Resolves to { root, links, joints }: root is the `world` link, links by name, joints by name with
-// setAngle(rad). onProgress(done, total) counts the meshes.
+// setAngle(rad), which also turns the joints that mimic it, and its limits { lower, upper } (rad). onProgress(done, total) counts the meshes.
 export async function loadArmModel(onProgress = () => {}) {
   if (!loading) {
     loading = load();
@@ -103,6 +103,7 @@ function build({ robot, meshes }) {
     links[link.getAttribute("name")] = group;
   }
   const joints = {};
+  const mimics = [];
   for (const el of children(robot, "joint")) {
     const name = el.getAttribute("name");
     const type = el.getAttribute("type");
@@ -113,10 +114,30 @@ function build({ robot, meshes }) {
     links[children(el, "parent")[0].getAttribute("link")].add(origin);
     if (type === "revolute") {
       const axis = new THREE.Vector3(...numbers(children(el, "axis")[0]?.getAttribute("xyz"), [1, 0, 0]));
-      joints[name] = { link: child, setAngle: (rad) => child.quaternion.setFromAxisAngle(axis, rad) };
+      const [limit] = children(el, "limit");
+      const followers = [];
+      joints[name] = {
+        link: child,
+        lower: Number(limit.getAttribute("lower")),
+        upper: Number(limit.getAttribute("upper")),
+        followers,
+        setAngle(rad) {
+          child.quaternion.setFromAxisAngle(axis, rad);
+          followers.forEach(({ joint, multiplier, offset }) => joint.setAngle(rad * multiplier + offset));
+        },
+      };
+      const [mimic] = children(el, "mimic");
+      if (mimic) mimics.push([name, mimic]);
     } else if (type !== "fixed") {
       throw new Error(`URDF joint type "${type}" is not supported (${name})`);
     }
+  }
+  for (const [name, mimic] of mimics) {
+    joints[mimic.getAttribute("joint")].followers.push({
+      joint: joints[name],
+      multiplier: Number(mimic.getAttribute("multiplier") ?? 1),
+      offset: Number(mimic.getAttribute("offset") ?? 0),
+    });
   }
   return { root: links.world, links, joints };
 }

@@ -566,6 +566,20 @@ def test_every_mesh_and_texture_of_the_urdf_is_served(client):
             assert texture.headers['content-type'] == 'image/png'
 
 
+def test_gazebo_gripper_range_is_the_urdf_one(client):
+    urdf = client.get('/model/urdf/braco.urdf').text
+    joint = urdf.split('<joint name="{}"'.format(arm.GZ_GRIPPER_JOINT))[1].split('</joint>')[0]
+    limits = [float(re.search(k + '="([^"]+)"', joint).group(1)) for k in ('lower', 'upper')]
+    assert tuple(limits) == arm.GZ_GRIPPER_RANGE
+
+
+@pytest.mark.parametrize(
+    'position, opening', [(-0.74, 0), (0.15, 100), (-0.295, 50), (-0.8, 0), (None, None)]
+)
+def test_gazebo_gripper_opening(position, opening):
+    assert arm.GazeboArm._gripper_open(position) == opening
+
+
 def test_model_is_compressed_once(client, monkeypatch):
     path = '/model/meshes/arm/link3.dae'
     plain = client.get(path, headers={'Accept-Encoding': 'identity'})

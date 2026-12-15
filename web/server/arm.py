@@ -60,6 +60,8 @@ GZ_TRAJ_TOPIC = '/arm_controller/joint_trajectory'
 GZ_DEG_PER_SPEED = 1.0  # the arm's speed (1-100) in degrees per second
 GZ_MIN_MOVE_TIME = 0.5  # seconds, so a tiny move is not an instant jump
 GZ_MOVING_EPS = 0.05  # degrees: smaller changes between two states count as standing still
+GZ_GRIPPER_JOINT = 'gripper_controller'  # the gripper's master joint
+GZ_GRIPPER_RANGE = (-0.74, 0.15)  # its limits in braco.urdf, rad: closed, open
 GZ_STALE_AFTER = 2.0  # seconds without /joint_states before the page shows "disconnected"
 
 # arm_driver (ROS 2) source: same values as ros2_ws/src/braco_bringup/src/arm_moves.cpp.
@@ -72,6 +74,10 @@ ROS_MOVE_TIMEOUT = 20.0
 ROS_PARK_SETTLE_S = 0.5  # same pause as `make park` before it releases the servos
 ROS_STATE_TIMEOUT = 0.5  # older /joint_states = no feedback for a move
 ROS_STALE_AFTER = 2.0  # seconds without /joint_states before the page shows "disconnected"
+# /arm/get_gripper: a read keeps arm_driver's serial port ~10 ms, 30 ms at most, and a STOP waits
+# for it. So only while the arm is still, and slowly.
+ROS_GRIPPER_PERIOD = 1.0
+ROS_GRIPPER_TIMEOUT = 1.0
 ROS_SOURCE = 'web'  # ArmCommand.source and the control owner name of the page
 # /diagnostics from temperature_monitor: "mycobot: J<n> servo temperature", level -> temp level
 DIAG_TEMP_NAME = 'mycobot: J{} servo temperature'
@@ -80,6 +86,7 @@ DIAG_TEMP_LEVELS = {'ok': 'normal', 'warn': 'warm', 'error': 'hot'}
 ANGLE_PERIOD = 0.2  # 5 Hz
 STATE_PERIOD = 1.0  # power / moving
 TEMP_PERIOD = 2.0  # same as temps_lcd.cpp: temperatures change slowly
+MOCK_GRIPPER_S = 1.2  # a full open or close, as on the real gripper
 MOCK_STOP_HOLD_S = 3.0  # like arm_driver's stop_hold_s: the mock's STOP latches the same way
 
 
@@ -155,6 +162,7 @@ class _Base:
             'stopped': False,  # STOP latched (ADR-0005): stop_motion() sets, release_stop() clears
             'moving': None,
             'gripper': None,  # "open" | "closed" | None (unknown), last commanded
+            'gripper_open': None,  # how open it is now, 0 (closed) .. 100 (open); None: not known
             'led': None,  # [r, g, b] 0-255, last commanded
             'control_owner': None,  # arm_driver's control owner ("web", "joystick"...; "" free)
             'notice': None,  # {"t", "text"}: for the operators to know (move timed out...)
@@ -200,7 +208,8 @@ class MockArm(_Base):
         self._stopped_until = 0.0
         self._frozen = None
         self._pose = None  # (angles, started_at, from_angles) while holding a pose
-        self._update(mock=True, source='mock', connected=True, power_on=True)
+        self._gripper_target = 100.0
+        self._update(mock=True, source='mock', connected=True, power_on=True, gripper_open=100.0)
 
     def start(self):
         threading.Thread(target=self._run, daemon=True).start()
@@ -228,7 +237,10 @@ class MockArm(_Base):
                 moving = True
             self._frozen = angles
             coords = self._fake_coords(angles)
-            self._update(angles=angles, coords=coords, moving=moving)
+            step = 100.0 * ANGLE_PERIOD / MOCK_GRIPPER_S
+            opening = snap['gripper_open']
+            opening += max(-step, min(step, self._gripper_target - opening))
+            self._update(angles=angles, coords=coords, moving=moving, gripper_open=opening)
 
             if now - last_temp >= TEMP_PERIOD:
                 last_temp = now
@@ -299,6 +311,7 @@ class MockArm(_Base):
 
     def set_gripper(self, closed):
         self._check_can_move()
+        self._gripper_target = 0.0 if closed else 100.0
         self._update(gripper='closed' if closed else 'open')
 
     def set_led(self, r, g, b):
@@ -385,7 +398,15 @@ class GazeboArm(_Base):
             connected=True,
             error=None,
             moving=now - self._last_move < 0.5,
+            gripper_open=self._gripper_open(positions.get(GZ_GRIPPER_JOINT)),
         )
+
+    @staticmethod
+    def _gripper_open(position):
+        if position is None:  # a model without the actuated gripper
+            return None
+        closed, opened = GZ_GRIPPER_RANGE
+        return round(max(0.0, min(100.0, 100 * (position - closed) / (opened - closed))), 1)
 
     def _check_stale(self):
         if self._last_msg and time.time() - self._last_msg > GZ_STALE_AFTER:
@@ -393,6 +414,7 @@ class GazeboArm(_Base):
             self._update(
                 connected=False,
                 moving=None,
+                gripper_open=None,
                 error='no {} for {:.0f} s, is Gazebo running?'.format(
                     self.state_topic, GZ_STALE_AFTER
                 ),
@@ -452,6 +474,7 @@ class RosArm(_Base):
         pub  /arm/command             STOP / HALT / ALL_ANGLES, streamed (see ROS_STEP_DEG)
         pub  /arm/led                 Atom LED colour
         srv  /arm/power_on, /arm/release_servos, /arm/set_gripper, /arm/set_read_only
+        srv  /arm/get_gripper         how open the gripper is, every second while the arm is still
         srv  /arm/release_stop        clears the STOP latch (refused for 3 s after the STOP)
 
         sub  /arm/control_owner       who may move the arm (latched)
@@ -476,6 +499,7 @@ class RosArm(_Base):
         self._clients = {}
         self._last_msg = 0.0
         self._last_move = 0.0
+        self._last_gripper = 0.0
         self._motion = 0  # bumped by every command; a worker stops when it changes
         self._motion_lock = threading.Lock()
         self.on_control_lost = None
@@ -501,7 +525,7 @@ class RosArm(_Base):
             return
         try:
             from braco_interfaces.msg import ArmCommand, ServoTemperatures, ServoVoltages
-            from braco_interfaces.srv import TakeControl
+            from braco_interfaces.srv import GetGripper, TakeControl
         except ImportError as e:
             self._update(
                 connected=False,
@@ -520,6 +544,7 @@ class RosArm(_Base):
             'SetBool': SetBool,
             'Trigger': Trigger,
             'TakeControl': TakeControl,
+            'GetGripper': GetGripper,
         }
         node.create_subscription(JointState, '/joint_states', self._on_joint_state, 10)
         node.create_subscription(ServoTemperatures, '/arm/servo_temperatures', self._on_temps, 10)
@@ -535,6 +560,7 @@ class RosArm(_Base):
             'power_on': node.create_client(Trigger, '/arm/power_on'),
             'release_servos': node.create_client(Trigger, '/arm/release_servos'),
             'set_gripper': node.create_client(SetBool, '/arm/set_gripper'),
+            'get_gripper': node.create_client(GetGripper, '/arm/get_gripper'),
             'set_read_only': node.create_client(SetBool, '/arm/set_read_only'),
             'take_control': node.create_client(TakeControl, '/arm/take_control'),
             'release_stop': node.create_client(Trigger, '/arm/release_stop'),
@@ -611,9 +637,28 @@ class RosArm(_Base):
                 self._update(
                     connected=False,
                     moving=None,
+                    gripper_open=None,
                     error='no /joint_states for {:.0f} s, is arm_driver running? '
                     '(make logs)'.format(ROS_STALE_AFTER),
                 )
+            self._read_gripper()
+
+    def _read_gripper(self):
+        """arm_driver does not publish the gripper, and not only the page moves it: ask."""
+        s = self.snapshot()
+        now = time.monotonic()
+        if not s['connected'] or s['moving'] or now - self._last_gripper < ROS_GRIPPER_PERIOD:
+            return
+        self._last_gripper = now
+        try:
+            request = self._types['GetGripper'].Request()
+            result = self._bridge.call(
+                self._clients['get_gripper'], request, timeout=ROS_GRIPPER_TIMEOUT
+            )
+        except Exception:
+            return  # no answer: the last value stays, the next read is in a second
+        if result.success:  # a lost reply is normal (arm_driver asks the arm once)
+            self._update(gripper_open=float(result.value))
 
     def _fresh_angles(self):
         if not self._last_msg or time.time() - self._last_msg > ROS_STATE_TIMEOUT:
