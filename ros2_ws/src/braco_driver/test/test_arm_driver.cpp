@@ -41,6 +41,7 @@ using braco_interfaces::msg::JointTarget;
 using braco_interfaces::msg::ServoTemperatures;
 using braco_interfaces::msg::ServoVoltages;
 using braco_interfaces::srv::GetGripper;
+using braco_interfaces::srv::SetGripperValue;
 using braco_interfaces::srv::TakeControl;
 using lifecycle_msgs::msg::State;
 using mycobot::fake::PtyArm;
@@ -138,6 +139,7 @@ protected:
     release_client_ = client_->create_client<Trigger>("arm/release_servos");
     gripper_client_ = client_->create_client<SetBool>("arm/set_gripper");
     get_gripper_client_ = client_->create_client<GetGripper>("arm/get_gripper");
+    gripper_value_client_ = client_->create_client<SetGripperValue>("arm/set_gripper_value");
     rest_client_ = client_->create_client<SetBool>("arm/set_read_only");
 
     executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
@@ -180,6 +182,13 @@ protected:
     auto req = std::make_shared<SetBool::Request>();
     req->data = on;
     return call<SetBool>(client, req);
+  }
+
+  SetGripperValue::Response::SharedPtr setGripperValue(uint8_t value)
+  {
+    auto req = std::make_shared<SetGripperValue::Request>();
+    req->value = value;
+    return call<SetGripperValue>(gripper_value_client_, req);
   }
 
   GetGripper::Response::SharedPtr getGripper()
@@ -277,6 +286,7 @@ protected:
   rclcpp::Client<Trigger>::SharedPtr release_client_;
   rclcpp::Client<SetBool>::SharedPtr gripper_client_;
   rclcpp::Client<GetGripper>::SharedPtr get_gripper_client_;
+  rclcpp::Client<SetGripperValue>::SharedPtr gripper_value_client_;
   rclcpp::Client<SetBool>::SharedPtr rest_client_;
 };
 
@@ -854,6 +864,46 @@ TEST_F(ArmDriverTest, GetGripperReadsOpenEmptyAndOnAnObject)
   arm_->update([](auto & s) {s.gripperClosesAt = 59;});
   ASSERT_TRUE(setBool(gripper_client_, true)->success);
   EXPECT_EQ(getGripper()->value, 59);
+}
+
+// To an opening: the frame carries the value and the gripper speed; an object stops it before.
+TEST_F(ArmDriverTest, SetGripperValueSendsTheValue)
+{
+  start();
+  auto r = setGripperValue(40);
+  ASSERT_TRUE(r);
+  EXPECT_TRUE(r->success);
+  EXPECT_EQ(r->message, "gripper to 40");
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SET_GRIPPER_VALUE) == 1;}));
+  EXPECT_EQ(arm_->received(protocol::SET_GRIPPER_VALUE)[0].data, (mycobot::fake::Bytes{40, 50}));
+  EXPECT_EQ(getGripper()->value, 40);
+
+  arm_->update([](auto & s) {s.gripperClosesAt = 59;});
+  ASSERT_TRUE(setGripperValue(10)->success);
+  EXPECT_EQ(getGripper()->value, 59);
+}
+
+TEST_F(ArmDriverTest, SetGripperValueOverTheTopIsRefused)
+{
+  start();
+  auto r = setGripperValue(101);
+  ASSERT_TRUE(r);
+  EXPECT_FALSE(r->success);
+  EXPECT_EQ(r->message, "set gripper value: 101 is over 100");
+  std::this_thread::sleep_for(200ms);
+  EXPECT_EQ(frames(protocol::SET_GRIPPER_VALUE), 0u);
+}
+
+// As set_gripper: refused in rest mode and with a STOP latched.
+TEST_F(ArmDriverTest, SetGripperValueIsRefusedInRestAndStopped)
+{
+  start({rclcpp::Parameter("read_only", true)});
+  EXPECT_FALSE(setGripperValue(40)->success);
+  ASSERT_TRUE(setBool(rest_client_, false)->success);
+  sendType("web", ArmCommand::STOP);
+  ASSERT_TRUE(waitUntil([this] {return lastStopped() == 1;}));
+  EXPECT_FALSE(setGripperValue(40)->success);
+  EXPECT_EQ(frames(protocol::SET_GRIPPER_VALUE), 0u);
 }
 
 TEST_F(ArmDriverTest, GripperIsReadOnlyOnDemand)
