@@ -575,4 +575,17 @@ def sprints(refresh: bool = False):
     return github.sprints(force=refresh)
 
 
-app.mount('/', StaticFiles(directory=str(STATIC), html=True), name='static')
+class PageFiles(StaticFiles):
+    """The page's files, checked by the browser on every load (304 when unchanged).
+
+    Without Cache-Control the browser guesses how long its copy is good, and keeps running the old
+    JavaScript after an update of the page.
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers['Cache-Control'] = 'no-cache'
+        return response
+
+
+app.mount('/', PageFiles(directory=str(STATIC), html=True), name='static')

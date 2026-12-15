@@ -551,6 +551,13 @@ def test_static_files_served(client, path):
     assert client.get('/' + path).status_code == 200
 
 
+def test_page_files_are_checked_on_every_load(client):
+    first = client.get('/js/app.js')
+    assert first.headers['cache-control'] == 'no-cache'
+    again = client.get('/js/app.js', headers={'If-None-Match': first.headers['etag']})
+    assert again.status_code == 304 and again.headers['cache-control'] == 'no-cache'
+
+
 def test_every_mesh_and_texture_of_the_urdf_is_served(client):
     urdf = client.get('/model/urdf/braco.urdf')
     assert urdf.status_code == 200 and '<robot name="braco">' in urdf.text
