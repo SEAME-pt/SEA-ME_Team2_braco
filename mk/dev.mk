@@ -1,11 +1,11 @@
 # mk/dev.mk - working on the code, in the `dev` container: shell run build test sim-gui gaze-gui rviz-gui camera-gui
-# camera-calibrate moveit, plus clean.
+# camera-calibrate moveit urdf, plus clean.
 #
 # `dev` is the same image as the system, with the workspace mounted at /ws, so a build here is what the system runs
 # after `make restart`. PC: started by `make up` or by these commands, and kept up. Jetson: a throw-away container
 # per command (`run --rm`), gone when the command ends.
 
-.PHONY: shell run build test sim-gui gaze-gui rviz-gui camera-gui camera-calibrate moveit clean
+.PHONY: shell run build test sim-gui gaze-gui rviz-gui camera-gui camera-calibrate moveit urdf clean
 
 ##@ Development (in the dev container)
 
@@ -80,6 +80,15 @@ moveit: ## Refuses: MoveIt on the real arm runs in the Pi's mission (make up the
 	@echo "$@: MoveIt on the real arm runs only on the Pi, in the mission container: make up there, make web for the page." >&2
 	@echo "$@: on a PC, MoveIt runs on the simulation: make up SIM=1 (SIM_MOVEIT=true), then make rviz-gui." >&2
 	@exit 1
+
+# The web page's 3D arm reads a plain URDF: a browser cannot run xacro. The file is tracked, so the page needs no ROS;
+# test_urdf.py fails when it is older than the xacro. Through a temporary file: a failed xacro leaves the old one.
+WEB_URDF := $(WS_DIR)/src/braco_description/urdf/braco.urdf
+
+urdf: _image _dev_up ## Regenerate braco.urdf (the web page's 3D arm) from the xacro, after a change to the model
+	@$(call dev_cmd) xacro /ws/src/braco_description/urdf/braco.urdf.xacro > $(WEB_URDF).tmp \
+	  && mv $(WEB_URDF).tmp $(WEB_URDF) || { rm -f $(WEB_URDF).tmp; exit 1; }
+	@echo "wrote $(WEB_URDF)"
 
 clean: _role ## Delete colcon's build/ install/ log/ and the ROS logs (~/.ros/log, here and in the containers)
 	rm -rf $(WS_DIR)/build $(WS_DIR)/install $(WS_DIR)/log $(HOME)/.ros/log
