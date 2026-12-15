@@ -4,7 +4,7 @@ How braco talks to the arm over serial. The code is in
 [`mycobot_cpp`](../../ros2_ws/src/mycobot_cpp/README.md) (`includes/mycobot.hpp`, `srcs/mycobot.cpp`): plain C++,
 no Python, no ROS. It speaks the same protocol as Elephant Robotics' `pymycobot`.
 
-- **Only one program opens the port: `arm_driver`.** Everything else (joystick, web page, `make zero`/`park`/`temps`)
+- **Only one program opens the port: `arm_driver`.** Everything else (joystick, web page, `make idle`/`zero`/`park`/`temps`)
   goes through its ROS 2 topics and services.
 - The stand-alone tools of `mycobot_cpp` (`zero`, `park`, `temps_lcd`, `pid_tool`...) open the port themselves:
   only with the system down (`make down`).
@@ -57,6 +57,7 @@ Codes from `pymycobot`'s `ProtocolCode`. The column "arm_driver" marks what the 
 | `0x2B` | `isMoving()` | Is the arm moving? | |
 | `0x65` | `getGripperValue()` | How open the gripper is, one byte: 0 closed .. 100 open ([below](#gripper-value)) | on request |
 | `0x66` | `setGripperState(state, speed)` | Gripper: `1` closes, `0` opens | yes |
+| `0x67` | `setGripperValue(value, speed)` | Gripper to an opening, 0 closed .. 100 open (as pymycobot's `set_gripper_value`; not yet tried on the arm) | yes |
 | `0x6A` | `setColor(r, g, b)` | LED colour on the arm's top | yes |
 | `0x53` / `0x52` | `getServoData()` / `setPid()` | Reads / writes servo settings (PID). Configuration only (`pid_tool`) | |
 | `0xE3` | `getVoltages()` | Six servo supply voltages | yes |
@@ -118,8 +119,9 @@ commands. **The gripper moves.**
 | Name | Value | Used by |
 |---|---|---|
 | `ZERO_ANGLES` | `0, 0, 0, 0, 0, 0` | `make zero` |
+| `IDLE_ANGLES` | `0, 0, 0, 0, 40, 0` (zero, the wrist bent) | `make idle`, the start |
 | `PARK_ANGLES` | `0, 131, -148, 146, 4.5, 0` (folded, wrist 160 mm above the table) | `make park` |
-| `MOVE_SPEED` | `30` | every zero / park move |
+| `MOVE_SPEED` | `30` | every zero / idle / park move |
 | `POSE_TOLERANCE_DEG` | `2.0` | when a pose counts as reached |
 | `TEMP_WARM_C` / `TEMP_HOT_C` | `55` / `65` °C (the servos protect themselves at about 70) | `temperature_monitor` |
 | `FACTORY_PID` | J1 `15/0/20`, J2-J3 `32/0/8`, J4-J6 `25/0/25` (P/I/D) | `pid_tool` |

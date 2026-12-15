@@ -130,7 +130,7 @@ docker compose exec dev bash            # ROS ready
   `COMPOSE_FILE` in its `docker/.env` for a `docker compose` run by hand.
 - **It builds only what it runs:** `braco_mission` and its dependencies (`braco_moveit_config`, `braco_workcell`,
   `braco_description`, `braco_interfaces`), `Release`, no tests.
-- **The arm commands stay on the Jetson:** `make zero`, `park`, `rest`, `resume`, `temps` refuse to run on the Pi.
+- **The arm commands stay on the Jetson:** `make idle`, `zero`, `park`, `rest`, `resume`, `temps` refuse to run on the Pi.
 
 ## 5. The `real` container (Jetson)
 
@@ -155,7 +155,7 @@ docker compose exec dev bash            # ROS ready
 - **Plug in later:** the joystick and the camera can be plugged in after the container started (the host's `/dev` is
   mounted at `/run/hostdev`).
 - **One owner of the serial port:** `arm_driver`. A second program gets `Device or resource busy`. Use `make park`,
-  `make zero`, `make temps`; for a script of your own, `make down` first.
+  `make idle`, `make temps`; for a script of your own, `make down` first.
 - **Emergency stop:** software, not wired. STOP from the page or the terminal stops the arm and keeps it stopped
   until `make resume` ([ADR-0005](../docs/decisions/ADR-0005-stop-latch.md), [safety.md §6](../docs/guides/safety.md#6-stopping-the-arm)).
 - **No web page here:** it runs on the Raspberry Pi (`mission`), so `make web` refuses on the Jetson.

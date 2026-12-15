@@ -25,14 +25,14 @@
 |---|---|---|
 | `make park` | Folds the arm, turns the motors off, enters rest | **Yes** |
 | `make temps` | Shows the temperature of the six motors | No |
-| `make zero` | Leaves rest, turns the motors on, moves the arm to zero | **Yes** |
+| `make idle` | Leaves rest, turns the motors on, moves the arm to the idle pose (zero, joint 5 at 40°) | **Yes** |
 | `make resume` | Releases a STOP (from 3 s after it) and leaves rest, but the motors stay off: the arm is loose | No |
 
 ## 4. Steps
 
 1. **Warm only:** `make park`
 2. **Wait,** and run `make temps` (or look at the LCD) every few minutes.
-3. **Every joint below 55 °C:** `make zero`, and back to work.
+3. **Every joint below 55 °C:** `make idle`, and back to work.
 
 ## 5. Check
 
@@ -42,10 +42,10 @@
 
 | Problem | Fix |
 |---|---|
-| The joystick or the web page does nothing | The arm is in rest: run `make zero` |
-| A joint is still at 55 °C or more | Keep waiting, do not run `make zero` yet |
-| The arm is loose after `make resume` | `make resume` does not turn the motors on: use `make zero` |
-| It parks again soon after `make zero` | It was not cool enough: back to step 2, and wait longer |
+| The joystick or the web page does nothing | The arm is in rest: run `make idle` |
+| A joint is still at 55 °C or more | Keep waiting, do not run `make idle` yet |
+| The arm is loose after `make resume` | `make resume` does not turn the motors on: use `make idle` |
+| It parks again soon after `make idle` | It was not cool enough: back to step 2, and wait longer |
 | Hot during a STOP: it does not park, the motors stay on | A STOP blocks the park ([ADR-0005](../decisions/ADR-0005-stop-latch.md)): `make resume`, then `make park` |
 | Hot while `arm_driver` is inactive: it does not park, only rest mode | An inactive driver refuses motion ([safety.md §6.2](safety.md#62-stopping-from-software)): `ros2 lifecycle set /arm_driver activate`, `make resume`, then `make park` |
 

@@ -11,7 +11,7 @@ Last checked against the code: **2026-12-10**.
 ## 1. Principles
 
 - **One owner per device.** Only `arm_driver` opens the arm's serial port (`/dev/ttyTHS1`, 1 Mbaud); only `camera` opens the USB camera. Everyone else uses their topics and services.
-- **The driver never moves the arm by itself.** Zero, park and power on are explicit commands. The one automatic move is the park on overheat ([ADR-0003](../decisions/ADR-0003-rest-per-temp.md)). Commands that stop the system park first (below).
+- **The driver never moves the arm by itself.** Zero, idle, park and power on are explicit commands. The one automatic move is the park on overheat ([ADR-0003](../decisions/ADR-0003-rest-per-temp.md)). Commands that stop the system park first (below).
 - **Safety lives next to the hardware.** Joint limits, table margin, watchdog, rest mode and control owner are enforced in `arm_driver`, not in clients.
 - **One client moves the arm at a time.** Clients take the control before moving; STOP is always obeyed ([ADR-0002](../decisions/ADR-0002-unique-control.md)).
 - **Faults are visible.** `arm_driver` is not respawned: if it dies, the container stops. `temperature_monitor`, `joystick_teleop` and `camera` are respawned.
@@ -28,7 +28,7 @@ Each layer talks only to the one below it. Layers 1–2 are identical in simulat
 
 | Layer | Role | Real arm (`sim:=false`, Jetson) | Simulation (`sim:=true`, PC) |
 |---|---|---|---|
-| **1 Mission and clients** | Decide what the arm does; take the control before moving | `braco_web`, `joystick_teleop`, `temperature_monitor`, `zero` / `park`; `braco_mission` and MoveIt 2 (`move_group`, on the PC) | same nodes |
+| **1 Mission and clients** | Decide what the arm does; take the control before moving | `braco_web`, `joystick_teleop`, `temperature_monitor`, `zero` / `idle` / `park`; `braco_mission` and MoveIt 2 (`move_group`, on the PC) | same nodes |
 | **2 ROS 2 middleware** | The contract: names and types | DDS domain 22; `/joint_states`, `/arm/command`, `/arm/*`, `/diagnostics`; `FollowJointTrajectory` on `/arm_controller` | same names, each teammate's domain (20–29); `FollowJointTrajectory` on `/arm_controller` |
 | **3 Hardware abstraction** | Device access and safety | `arm_driver`, `camera`, `mycobot_cpp`; `ros2_control_node` with `braco_hardware` | `gz_ros2_control` (`controller_manager`, `arm_controller`, `joint_state_broadcaster`, `gripper_action_controller`) |
 | **4 Servo controller** | Drives the servo bus | Atom (ESP32, firmware 7.3) | Gazebo physics |
@@ -82,7 +82,7 @@ An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-c
 
 | Name | Type | From | Used by |
 |---|---|---|---|
-| `/joint_states` | `sensor_msgs/JointState`, 20 Hz nominal (measured: [timing-budget.md](timing-budget.md)) | `arm_driver` | teleop, page, zero/park, `braco_hardware` (in `ros2_control_node`), `robot_state_publisher` |
+| `/joint_states` | `sensor_msgs/JointState`, 20 Hz nominal (measured: [timing-budget.md](timing-budget.md)) | `arm_driver` | teleop, page, zero/idle/park, `braco_hardware` (in `ros2_control_node`), `robot_state_publisher` |
 | `/robot_description` | `std_msgs/String`, latched (the URDF, `real_arm:=true`) | `robot_state_publisher` | `ros2_control_node` |
 | `/tf`, `/tf_static` | `tf2_msgs/TFMessage` | `robot_state_publisher` | MoveIt, RViz, Foxglove |
 | `/arm/command` | `braco_interfaces/ArmCommand` (`STOP`, `JOINTS`, `ALL_ANGLES`, `HALT`, `source`) | clients, `braco_hardware` | `arm_driver` |
@@ -91,16 +91,17 @@ An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-c
 | `/arm/servo_voltages` | `braco_interfaces/ServoVoltages`, 2 s | `arm_driver` | page |
 | `/arm/read_only` | `std_msgs/Bool`, latched | `arm_driver` | page |
 | `/arm/control_owner` | `std_msgs/String`, latched (`""` = free) | `arm_driver` | teleop, page, `braco_hardware` |
-| `/arm/stopped` | `std_msgs/Bool`, latched: STOP latch | `arm_driver` | teleop, page, zero/park, `braco_hardware` |
+| `/arm/stopped` | `std_msgs/Bool`, latched: STOP latch | `arm_driver` | teleop, page, zero/idle/park, `braco_hardware` |
 | `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | `temperature_monitor` | page |
 | `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage`, ≤ 15 fps, frame `camera_optical_frame` | `camera` (sim: Gazebo's wrist camera, `ros_gz_image`) | page |
 | `/camera/camera_info` | `sensor_msgs/CameraInfo`, same header as each image; default intrinsics until calibrated | `camera` (sim: Gazebo, `ros_gz_bridge`) | vision (planned) |
-| `/arm/take_control` | `braco_interfaces/TakeControl` | `arm_driver` | teleop, page, zero/park, `move_to_pose` (`real:=true`) |
-| `/arm/power_on` | `std_srvs/Trigger` | `arm_driver` | teleop, page, zero/park |
-| `/arm/release_servos` | `std_srvs/Trigger` | `arm_driver` | page, zero/park |
+| `/arm/take_control` | `braco_interfaces/TakeControl` | `arm_driver` | teleop, page, zero/idle/park, `move_to_pose` (`real:=true`) |
+| `/arm/power_on` | `std_srvs/Trigger` | `arm_driver` | teleop, page, zero/idle/park |
+| `/arm/release_servos` | `std_srvs/Trigger` | `arm_driver` | page, zero/idle/park |
 | `/arm/release_stop` | `std_srvs/Trigger` | `arm_driver` | page, `make resume` |
 | `/arm/set_gripper`, `/arm/set_read_only` | `std_srvs/SetBool` | `arm_driver` | clients, `temperature_monitor` |
 | `/arm/get_gripper` | `braco_interfaces/GetGripper`: 0 closed .. 100 open, read on request | `arm_driver` | `move_to_pose` (`real:=true`: the grasp check), command line |
+| `/arm/set_gripper_value` | `braco_interfaces/SetGripperValue`: to an opening, 0 closed .. 100 open | `arm_driver` | `chess_move.py --ghost` (open part way, ease the squeeze after a close) |
 | `/move_to_pose` (action) | `braco_interfaces/MoveToPose` (`PoseStamped` goal, its own `velocity_scaling`, between the node's `velocity_scaling` and `max_velocity_scaling`; result: pose error from TF) | `move_to_pose` (`braco_mission`) | command line, `run_goal_set.py` |
 | `/move_cartesian` (action) | `braco_interfaces/MoveCartesian` (waypoints, its own `velocity_scaling` as `MoveToPose`; result: planned `fraction`, line deviation, error at the last waypoint) | `move_to_pose` (`braco_mission`) | command line, `draw_line.py`, `run_goal_set.py`; later pen drawing |
 | `/pick_and_place` (action) | `braco_interfaces/PickAndPlace` (pick and place: a spot name from `braco_mission`'s `config/workspace.yaml` or a `PoseStamped`, an object name; feedback: the stage; result: failed stage, grasp checked, pose errors) | `move_to_pose` (`braco_mission`) | command line, page (Pick & place) |
@@ -117,7 +118,7 @@ Details: [ADR-0002](../decisions/ADR-0002-unique-control.md) (owner), [ADR-0003]
 
 | Rule | |
 |---|---|
-| Owner | `web`, `joystick`, `script` (zero/park) or `mission`; `""` = free |
+| Owner | `web`, `joystick`, `script` (zero/idle/park) or `mission`; `""` = free |
 | Take | `/arm/take_control`: if free, already owned, or `force` (stops the arm) |
 | Motion | only from the owner |
 | STOP | always, from anyone; latches and frees the control until `/arm/release_stop` (from 3 s after it) |
@@ -131,7 +132,7 @@ Details: [ADR-0002](../decisions/ADR-0002-unique-control.md) (owner), [ADR-0003]
 | Web page, pick & place | lends it: releases `web` so `move_to_pose` takes it as `mission` for one `/pick_and_place` goal; the lease stays the operator's, other page commands are busy | takes `web` back when the goal ends (a STOP or the joystick meanwhile: the lease ends) |
 | `move_to_pose` (`real:=true`) | `mission`, not forced, for each goal | at the end of the goal, also on failure |
 | Joystick | first input if free; **hold button 8 for 1 s** to force | 5 s after the last move |
-| zero / park | forced | at the end, also on failure |
+| zero / idle / park | forced | at the end, also on failure |
 
 **Overheat:** at ≥ 65 °C, `temperature_monitor` runs `park` once per episode: the arm folds, the joints are released and rest mode turns on. The episode ends when every joint is below 60 °C. Resuming is manual (`make resume`, [overheating guide](../guides/overheating.md)). While `arm_driver` is inactive, `park` is refused and only rest mode turns on.
 
@@ -316,7 +317,7 @@ Real arm (ADR-0004): move_group on the PC, the arm on the Jetson, both on domain
 | `mycobot_cpp/{include,src}` | `{includes,srcs}` |
 | `teleop_logic.hpp` in `braco_teleop` | in `mycobot_cpp` (stays ROS-free) |
 | `braco_moveit` | `braco_moveit_config` (MoveIt convention) |
-| Executables named like their nodes | `zero` / `park` run as `arm_zero` / `arm_park` |
+| Executables named like their nodes | `zero` / `idle` / `park` run as `arm_zero` / `arm_idle` / `arm_park` |
 | Lifecycle motion nodes | `arm_driver` only; the clients are plain nodes |
 | Dedicated e-stop node | software STOP on `/arm/command`, latched in `arm_driver` until `make resume` (gate 1, [ADR-0005](../decisions/ADR-0005-stop-latch.md)); no wired e-stop |
 

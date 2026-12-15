@@ -1,7 +1,7 @@
 # ROS 2 in braco
 
 braco is a set of ROS 2 nodes. `arm_driver` is the only one that talks to the arm; the joystick, the web page,
-`make zero` / `make park` and the scripts are its clients.
+`make idle` / `make zero` / `make park` and the scripts are its clients.
 
 ## Where to find what
 

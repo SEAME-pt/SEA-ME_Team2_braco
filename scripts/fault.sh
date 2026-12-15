@@ -2,7 +2,7 @@
 # Fault rehearsal: the arm stops (or holds safely) when a node dies, the network or the serial link
 # drops, or a client sends bad data, and STOP still works during each fault.
 #
-# Run it with `make fault` on the Jetson with the system up, the arm powered and at a safe pose (make zero). The
+# Run it with `make fault` on the Jetson with the system up, the arm powered and at a safe pose (make idle). The
 # faults are injected by the script; the ones that need hands (the network cable, the page) ask the operator. Each
 # motion is joint 1 at speed 10. The time to stop is measured on /joint_states by scripts/timing/fault_probe.py, run
 # in the system container: from the fault until the pose stops changing (resolution: one /joint_states period).
@@ -193,7 +193,7 @@ done
 [[ $(lifecycle_state) == active ]] || { echo "arm_driver is not active: ros2 lifecycle set /arm_driver activate" >&2; exit 1; }
 [[ $(latched) == true ]] && { echo "STOP is latched: make resume first" >&2; exit 1; }
 # In rest mode arm_driver ignores every motion: each section would fail on an arm that never moved
-[[ $(rest_mode) == true ]] && { echo "rest mode is on (parked?): make zero first" >&2; exit 1; }
+[[ $(rest_mode) == true ]] && { echo "rest mode is on (parked?): make idle first" >&2; exit 1; }
 # Clients left by an interrupted rehearsal would keep resending their target
 kill_probes stream
 kill_probes trajectory

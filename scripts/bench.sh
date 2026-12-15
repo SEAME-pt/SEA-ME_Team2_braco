@@ -108,7 +108,7 @@ ros service list 2>/dev/null | grep -q /arm/take_control || { echo "arm_driver i
 if [[ $(lifecycle_state) != active ]]; then echo "arm_driver is not active: ros2 lifecycle set /arm_driver activate" >&2; exit 1; fi
 
 if [[ $(stopped) == true ]]; then echo "STOP is latched: make resume first" >&2; exit 1; fi
-if [[ $(read_only) == true ]]; then echo "rest mode is on: make resume first (then make zero)" >&2; exit 1; fi
+if [[ $(read_only) == true ]]; then echo "rest mode is on: make resume first (then make idle)" >&2; exit 1; fi
 
 say "1. Control: free, taken, refused, forced"
 take script release >/dev/null
@@ -139,7 +139,7 @@ sleep $((IDLE_S + 2))
 expect_owner "" "arm_driver frees an idle owner"
 
 say "3. STOP from the terminal while the page streams (#126)"
-if ask "Is the arm powered (make zero) and the area clear? Joint 1 will move slowly toward 30 deg"; then
+if ask "Is the arm powered (make idle) and the area clear? Joint 1 will move slowly toward 30 deg"; then
   # Like the page: the same target resent every 0.1 s by the owner. Started first: the CLI needs longer to
   # start on the Nano than control_idle_s, so a control taken before it would expire before the first message.
   $EXEC timeout 60 ros2 topic pub -r 10 /arm/command braco_interfaces/msg/ArmCommand \

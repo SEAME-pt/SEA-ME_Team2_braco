@@ -138,7 +138,7 @@ error, and for lines `fraction`, planned and executed deviation) and `<out>/<lin
 plan, execution error); a goal outside the tolerance is reported and the set goes on. `--set` takes another YAML.
 
 On the real arm:
-- **Start from zero** (`make zero` on the Jetson), not from park: out of the folded park pose MoveIt finds no plan
+- **Start from idle** (`make idle` on the Jetson), not from park: out of the folded park pose MoveIt finds no plan
   (joint4 rests just past its 149° limit there). The script prints this hint when the first `start` has no plan.
 - **Temperatures:** before every goal it reads `/arm/servo_temperatures` and stops when a servo is at 55 °C or more
   (`--max-temp`; "warm" in [overheating.md](../../../docs/guides/overheating.md)). The hottest servo before each

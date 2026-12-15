@@ -152,7 +152,7 @@ All boxes ticked before tagging:
 - [ ] CI is green on the exact `main` commit to tag (all of `host`, `ros` and `coverage`, none skipped)
 - [ ] `make jetson-image` builds (CI does not build the arm64 image, see [ci.md](ci.md))
 - [ ] Simulation smoke test on the PC: `make up SIM=1`, the arm loads and moves in Gazebo
-- [ ] On the real arm, following [safety.md](safety.md): `make zero`, `make park`, `make bench`; plus the
+- [ ] On the real arm, following [safety.md](safety.md): `make idle`, `make park`, `make bench`; plus the
       [first-motion checklist](safety.md#9-first-moveit-2-motion-on-the-real-arm) if motion code changed
 - [ ] Docs match the behaviour: README, the guides, the ADRs that changed status
 - [ ] Every breaking change is listed for the notes, with what users have to change
@@ -191,7 +191,7 @@ Example: the sprint 2 release, `v0.2.0`.
 
 4. **Edit the notes** on GitHub: add the curated sections from [§7](#7-release-notes) above the generated PR list.
 
-5. **Deploy and verify** on the Jetson: check out the tag, `make jetson-image`, `make up`, then `make zero` and
+5. **Deploy and verify** on the Jetson: check out the tag, `make jetson-image`, `make up`, then `make idle` and
    `make park`. The release is done when this works.
 
 6. **Announce** in the team channel with the link and the highlights, and link the release in the sprint issue's
