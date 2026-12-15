@@ -195,3 +195,8 @@ def test_default_fov_is_the_measured_one(real_camera):
     calib = camera.load_calibration(str(SHIPPED))
     hfov = math.degrees(2.0 * math.atan(calib['width'] / (2.0 * calib['k'][0])))
     assert real_camera['hfov_deg'] == pytest.approx(hfov, abs=0.1)
+
+
+def test_logs_with_warning_not_warn():
+    """No warn(): rclpy's logger lacks it on Lyrical, and the capture thread died on it."""
+    assert '.warn(' not in _SCRIPT.read_text()
