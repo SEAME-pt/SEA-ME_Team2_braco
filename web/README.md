@@ -108,6 +108,8 @@ No arm, no ROS and no network needed:
 - `tests/test_session.py`: the hub with a fake clock: one operator, commands locked for the others, STOP for
   everybody, one command at a time, idle expiry, reload vs closing the page, activity log; with a fake driver
   control: taking asks it, refused while the joystick has it, kept alive every tick, lost when forced away.
+- `tests/test_server.py` also covers the 3D model's files: every mesh and texture the URDF names is served, compressed
+  once, not sent again on a reload, and nothing else of the package is served.
 - `tests/test_server.py` also covers the camera with fake frames: online/offline, rate, staleness, snapshot and
   the MJPEG stream.
 - `tests/test_mission.py`: the goal check, the mock's stages and cancel, `PickPlace` against a fake action client
@@ -150,6 +152,7 @@ web/
   server/ros_health.py  arm nodes and /diagnostics
   server/ros_graph.py   read-only graph explorer and topic echo
   server/camera.py      the camera node's JPEG frames as an MJPEG stream
+  server/model.py       the arm's URDF and meshes from braco_description, compressed once each
   server/docs.py        finds, groups and reads every Markdown file in the repository
   server/github.py      milestones, SPRINT issues and sub-issues
   static/               plain HTML/CSS/JS, no build (three.js, marked and highlight.js from a CDN)
@@ -178,6 +181,7 @@ runs **409**.
 | `POST /api/pick_place/cancel` | stop the running goal, **operator only** |
 | `POST /api/rest` `{on}` · `/api/gripper` `{closed}` · `/api/led` `{r, g, b}` | rest mode, gripper, Atom LED (ROS and mock sources) |
 | `GET /api/ros/health` · `/graph` | the ROS 2 panels |
+| `GET /model/{path}` | the arm's 3D model from [`braco_description`](../ros2_ws/src/braco_description/README.md): `urdf/braco.urdf` and `meshes/`, gzipped, **304** when the browser's copy is still good; **404** for any other file |
 | `GET /api/camera/status` | `{online, fps, age, bytes, error}` of `/camera/image_raw/compressed` |
 | `GET /api/camera/stream` | MJPEG (`multipart/x-mixed-replace`) of the camera, at most 15 fps per viewer, for an `<img>`; ends when the camera goes offline, **503** if it already is |
 | `GET /api/camera/snapshot` | the newest frame as `image/jpeg`; **503** without one |
