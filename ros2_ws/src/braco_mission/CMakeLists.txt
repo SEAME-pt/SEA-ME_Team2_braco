@@ -54,6 +54,7 @@ install(PROGRAMS scripts/draw_line.py DESTINATION lib/${PROJECT_NAME})
 # run_goal_set.py: the fixed goal set of the real arm, pose error of every goal (#140)
 install(PROGRAMS scripts/run_goal_set.py DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/chess_move.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/locate_board.py DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
@@ -101,6 +102,7 @@ if(BUILD_TESTING)
   # run_goal_set.py's goal set checks and summary, no ROS graph
   ament_add_pytest_test(test_run_goal_set test/test_run_goal_set.py)
   ament_add_pytest_test(test_chess_move test/test_chess_move.py)
+  ament_add_pytest_test(test_locate_board test/test_locate_board.py)
 endif()
 
 ament_package()
