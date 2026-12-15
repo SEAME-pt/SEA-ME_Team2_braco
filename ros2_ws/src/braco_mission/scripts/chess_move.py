@@ -622,6 +622,9 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                     if result.message.startswith('no plan'):
                         continue   # nothing moved: the next tilt
                     return 'over the square: ' + result.message
+                # The real arm ends a fast trip still catching up (10 mm off, 2026-12-15): a line
+                # down started then left the wrist 18 deg behind, and the controller aborted it.
+                settled()
                 if name == 'pick':
                     why = gripper(1.0)
                     if why:
