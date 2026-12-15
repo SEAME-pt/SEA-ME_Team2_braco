@@ -82,11 +82,11 @@ moveit: ## Refuses: MoveIt on the real arm runs in the Pi's mission (make up the
 	@exit 1
 
 # The web page's 3D arm reads a plain URDF: a browser cannot run xacro. The file is tracked, so the page needs no ROS;
-# test_urdf.py fails when it is older than the xacro. Through a temporary file: a failed xacro leaves the old one.
+# test_urdf.py fails when it is older than the xacro. With the gripper's linkage: the page moves the fingers. Through a temporary file: a failed xacro leaves the old one.
 WEB_URDF := $(WS_DIR)/src/braco_description/urdf/braco.urdf
 
 urdf: _image _dev_up ## Regenerate braco.urdf (the web page's 3D arm) from the xacro, after a change to the model
-	@$(call dev_cmd) xacro /ws/src/braco_description/urdf/braco.urdf.xacro > $(WEB_URDF).tmp \
+	@$(call dev_cmd) xacro /ws/src/braco_description/urdf/braco.urdf.xacro gripper_actuated:=true > $(WEB_URDF).tmp \
 	  && mv $(WEB_URDF).tmp $(WEB_URDF) || { rm -f $(WEB_URDF).tmp; exit 1; }
 	@echo "wrote $(WEB_URDF)"
 

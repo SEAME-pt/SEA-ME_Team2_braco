@@ -366,7 +366,7 @@ def test_generated_urdf_is_up_to_date():
     path = os.path.join(PACKAGE_DIR, 'urdf', 'braco.urdf')
     with open(path, encoding='utf-8') as f:
         generated = canonical(f.read())
-    expected = canonical(ET.tostring(load_urdf(), encoding='unicode'))
+    expected = canonical(ET.tostring(load_urdf(gripper_actuated='true'), encoding='unicode'))
     # not `generated == expected` in the assert: pytest would print both whole files
     up_to_date = generated == expected
     assert up_to_date, 'urdf/braco.urdf is older than the xacro: run make urdf and commit it'
