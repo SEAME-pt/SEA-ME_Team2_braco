@@ -93,8 +93,8 @@ An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-c
 | `/arm/control_owner` | `std_msgs/String`, latched (`""` = free) | `arm_driver` | teleop, page, `braco_hardware` |
 | `/arm/stopped` | `std_msgs/Bool`, latched: STOP latch | `arm_driver` | teleop, page, zero/idle/park, `braco_hardware` |
 | `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | `temperature_monitor` | page |
-| `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage`, ≤ 15 fps, frame `camera_optical_frame` | `camera` (sim: Gazebo's wrist camera, `ros_gz_image`) | page |
-| `/camera/camera_info` | `sensor_msgs/CameraInfo`, same header as each image; measured intrinsics ([camera.yaml](../../ros2_ws/src/braco_camera/config/camera.yaml)) | `camera` (sim: Gazebo, `ros_gz_bridge`) | vision (planned) |
+| `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage`, ≤ 15 fps, frame `camera_optical_frame` | `camera` (sim: Gazebo's wrist camera, `ros_gz_image`) | page, `locate_board.py` |
+| `/camera/camera_info` | `sensor_msgs/CameraInfo`, same header as each image; measured intrinsics ([camera.yaml](../../ros2_ws/src/braco_camera/config/camera.yaml)) | `camera` (sim: Gazebo, `ros_gz_bridge`) | `locate_board.py` (the board's corners); vision (planned) |
 | `/arm/take_control` | `braco_interfaces/TakeControl` | `arm_driver` | teleop, page, zero/idle/park, `move_to_pose` (`real:=true`) |
 | `/arm/power_on` | `std_srvs/Trigger` | `arm_driver` | teleop, page, zero/idle/park |
 | `/arm/release_servos` | `std_srvs/Trigger` | `arm_driver` | page, zero/idle/park |

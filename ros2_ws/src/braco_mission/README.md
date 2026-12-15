@@ -495,6 +495,25 @@ camera fitted with the fingers closed, the tool pointing down (tilted by up to a
 4. Move the arm away and come back to the cross from the same direction. Three readings.
 5. Keep the mean and the spread of x, y and z.
 
+## Find the board with the camera: locate_board.py
+
+`scripts/locate_board.py` measures the 4 corner squares of `config/chessboard.yaml` with the wrist camera, in place
+of a tape measure and `tf2_echo`. On an empty board, the arm standing still:
+
+```bash
+ros2 run braco_mission locate_board.py --move            # over the board, 10 images, prints the corners
+ros2 run braco_mission locate_board.py --move --write    # and writes them to chessboard.yaml
+```
+
+It finds the 7×7 inner corners in each image (OpenCV), the board's pose in the camera from them and
+`/camera/camera_info` (braco_camera's measured intrinsics), then in `base_link` through the arm model's
+`camera_optical_frame`; the median of 10 images. It prints each corner with its difference to the file and its
+spread: check them before `--write`. The camera's place on the wrist comes from the drawings (no hand-eye
+calibration), so the result is as good as that. `--write` also sets `offset_m` to 0 (the board is measured where it
+is) and `ghost_lift_m` to 2 mm: the hand-read corners were 16.3 mm under the real tip (no camera plate), which
+`chess_move.py --ghost` made up for with 18 mm. `--move` moves the arm: follow
+[safety.md](../../../docs/guides/safety.md) section 9.
+
 ## Code
 
 | File | |
@@ -516,6 +535,8 @@ camera fitted with the fingers closed, the tool pointing down (tilted by up to a
 | `config/workspace.yaml` | The named spots and objects of pick-and-place goals |
 | `scripts/draw_line.py` | Draw one straight line and plot the executed `tcp` path |
 | `scripts/run_goal_set.py`, `config/goal_set.yaml` | Run the fixed goal set and report the pose error of every goal |
+| `scripts/chess_move.py`, `config/chessboard.yaml` | Play one chess move on the real board (`--ghost`: the motion only), or serve `/chess_move` |
+| `scripts/locate_board.py` | Find the board's corner squares with the wrist camera; `--write` puts them in `config/chessboard.yaml` |
 
 Tests (`colcon test --packages-select braco_mission`): `test/test_pose_math.cpp`, `test/test_mission.cpp` and
 `test/test_cartesian.cpp` (every step against a fake arm: control, fallback, fraction, failures, tolerances), and
