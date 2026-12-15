@@ -169,6 +169,8 @@ def test_a_move_is_one_pick_and_place_at_the_piece_height():
     height = b['pieces']['n']
     assert close(steps[0]['pick'], [*synthetic(1, 7)[:2], synthetic(1, 7)[2] + height])
     assert close(steps[0]['place'], [*synthetic(2, 5)[:2], synthetic(2, 5)[2] + height])
+    assert steps[0]['board_z'] == pytest.approx({'pick': synthetic(1, 7)[2],
+                                                 'place': synthetic(2, 5)[2]})
 
 
 def test_a_capture_clears_the_target_first():
@@ -177,6 +179,8 @@ def test_a_capture_clears_the_target_first():
     assert len(steps) == 2
     assert close(steps[0]['pick'], [*synthetic(4, 3)[:2], synthetic(4, 3)[2] + b['pieces']['q']])
     assert close(steps[0]['place'], VALID['discard'])
+    assert steps[0]['board_z'] == pytest.approx({'pick': synthetic(4, 3)[2],
+                                                 'place': VALID['discard'][2]})
     assert close(steps[1]['place'], [*synthetic(4, 3)[:2], synthetic(4, 3)[2] + b['pieces']['p']])
     assert 'e4' in chess_move.format_step(1, steps[0], b['frame'])
 

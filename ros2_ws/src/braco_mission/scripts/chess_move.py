@@ -54,10 +54,12 @@ It shows the plan and asks before moving; --yes skips the question, --dry-run on
 up, over the to square, down, open it, up, with /move_to_pose, /move_cartesian and the gripper
 directly: no /pick_and_place, so no grasp check; a move that ends outside the node's tolerance
 goes on (the real arm misses it by 6 to 10 mm). The low point is --ghost-lift-mm (default 18)
-above the piece's grasp height. The gripper: on the real arm (/arm/set_gripper present) it can
-only open or close fully; in Gazebo it closes to GHOST_CLOSE (0 closed .. 1 open), not fully.
-Both squares are checked before the arm moves. The lines down and up run at NEAR_VELOCITY, the
-trips over the squares at TRIP_VELOCITY (each capped by move_to_pose's max_velocity_scaling).
+above the piece's grasp height, GHOST_RELEASE_M more at the place; over a square the tcp is
+at least GHOST_TRAVEL_M above the board. The gripper: on the real arm (/arm/set_gripper present)
+it can only open or close fully; in Gazebo it closes to GHOST_CLOSE (0 closed .. 1 open), not
+fully. Both squares are checked before the arm moves. The lines down and up run at
+NEAR_VELOCITY, the trips over the squares at TRIP_VELOCITY (each capped by move_to_pose's
+max_velocity_scaling).
 """
 
 import argparse
@@ -77,6 +79,12 @@ MOVE_RE = re.compile(r'^([pnbrqk])?([a-h][1-8])(x)?([a-h][1-8])$')
 # (2026-12-11).
 TILTS_DEG = (0, 3, -3, 6, -6, 9, -9, 12, -12)
 GHOST_LIFT_M = 0.018   # --ghost: the low point this far above the grasp height
+# --ghost: over a square the tcp is at least this far above the board (4.5 in), so a piece in the
+# fingers clears the others on the way (2026-12-15: the trips at approach_height_m were too low).
+GHOST_TRAVEL_M = 0.115
+# --ghost: a piece is let go this far above where it was picked: pressed onto the board, the
+# arm pushed on and dropped when the fingers opened (2026-12-15).
+GHOST_RELEASE_M = 0.005
 GHOST_CLOSE = 0.4      # --ghost in Gazebo: close to this fraction, 0 closed .. 1 open
 # Gazebo's gripper (braco_mission's gripper defaults): the master joint at fraction 1 and 0
 SIM_GRIPPER_JOINT, SIM_OPEN_RAD, SIM_CLOSED_RAD = 'gripper_controller', 0.15, -0.74
@@ -220,7 +228,10 @@ def grasp_point(board, square, piece):
 
 def plan(board, move):
     """
-    Return the pick-and-place steps of a move: dicts with what, pick and place ([x, y, z]).
+    Return the pick-and-place steps of a move: dicts with what, pick, place and board_z.
+
+    pick and place are [x, y, z]; board_z holds the z of the board (or of the discard spot)
+    under each.
 
     A capture first takes the captured piece off the board to the discard spot.
     """
@@ -233,12 +244,16 @@ def plan(board, move):
             'what': 'take the %s on %s off the board' % (PIECE_NAMES[taken], move['to']),
             'pick': grasp_point(board, move['to'], taken),
             'place': list(board['discard']),
+            'board_z': {'pick': square_centre(board, move['to'])[2],
+                        'place': board['discard'][2]},
         })
     steps.append({
         'what': '%s %s -> %s' % (PIECE_NAMES[move['piece']], move['from'], move['to']),
         'pick': grasp_point(board, move['from'], move['piece']),
         'place': [a + b for a, b in zip(grasp_point(board, move['to'], move['piece']),
                                         place_offset(board, move['to']))],
+        'board_z': {'pick': square_centre(board, move['from'])[2],
+                    'place': square_centre(board, move['to'])[2]},
     })
     return steps
 
@@ -569,22 +584,22 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                 say('   %s: %s: again' % (label, result.message))
                 time.sleep(0.5)
 
-        def ends(xyz):
+        def ends(xyz, name, board_z):
             x, y, z = xyz
-            low = [x, y, z + lift_m]
-            return low, [x, y, low[2] + approach_height_m]
+            low = [x, y, z + lift_m + (GHOST_RELEASE_M if name == 'place' else 0.0)]
+            return low, [x, y, max(low[2] + approach_height_m, board_z + GHOST_TRAVEL_M)]
 
-        def first_tilt(xyz):
+        def first_tilt(xyz, name, board_z):
             """Return the first tilt of TILTS_DEG whose line down plans at xyz, or None."""
-            low, top = ends(xyz)
+            low, top = ends(xyz, name, board_z)
             return next((d for d in TILTS_DEG
                          if line_ok(low, top, tilted(board['orientation'], xyz[0], xyz[1], d))),
                         None)
 
-        def visit(name, xyz, first):
+        def visit(name, xyz, board_z, first):
             """Over the square, down, the gripper, up; '' when done, else why it stopped."""
             x, y, z = xyz
-            low, top = ends(xyz)
+            low, top = ends(xyz, name, board_z)
             for deg in [first] + [d for d in TILTS_DEG if d != first]:
                 q = tilted(board['orientation'], x, y, deg)
                 if deg != first and not line_ok(low, top, q):   # first: checked already
@@ -631,7 +646,7 @@ def run_ghost(board, steps, approach_height_m, lift_m):
         firsts = {}
         for i, step in enumerate(steps, 1):
             for name in ('pick', 'place'):
-                firsts[i, name] = first_tilt(step[name])
+                firsts[i, name] = first_tilt(step[name], name, step['board_z'][name])
                 if firsts[i, name] is None:
                     say('%d. %s: the %s: no tilt of %s reaches it, nothing moved'
                         % (i, step['what'], name, list(TILTS_DEG)))
@@ -639,7 +654,7 @@ def run_ghost(board, steps, approach_height_m, lift_m):
         for i, step in enumerate(steps, 1):
             say('%d. %s (ghost) ...' % (i, step['what']))
             for name in ('pick', 'place'):
-                why = visit(name, step[name], firsts[i, name])
+                why = visit(name, step[name], step['board_z'][name], firsts[i, name])
                 if why:
                     say('   %s: %s' % (name, why))
                     return 1
