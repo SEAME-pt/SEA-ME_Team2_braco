@@ -15,7 +15,7 @@ are in [`docs/hardware/urdf-sim-to-real.md`](../../../docs/hardware/urdf-sim-to-
 | File | What it is |
 |---|---|
 | `urdf/braco.urdf.xacro` | The whole robot: `world` -> G-base -> arm -> `tool0` -> gripper, `tcp`, camera frames |
-| `urdf/braco.urdf` | Generated from `braco.urdf.xacro` with no option, for the web page's 3D arm (a browser cannot run xacro). Do not edit: run `make urdf` after a change to the model, `test_urdf.py` fails if it is out of date |
+| `urdf/braco.urdf` | Generated from `braco.urdf.xacro` with `gripper_actuated:=true`, for the web page's 3D arm (a browser cannot run xacro). Do not edit: run `make urdf` after a change to the model, `test_urdf.py` fails if it is out of date |
 | `urdf/mycobot_280.urdf.xacro` | The arm (macro): `base_link`, `link1..link6`, `joint1..joint6` |
 | `urdf/adaptive_gripper.xacro` | The gripper (macro), fingers fixed open (real arm) or with the vendor linkage (Gazebo) |
 | `urdf/braco.gazebo.xacro` | The simulation's hardware (`GazeboSimSystem`) on `joint1..joint6` and the wrist camera sensor, only with `gazebo:=true` |
