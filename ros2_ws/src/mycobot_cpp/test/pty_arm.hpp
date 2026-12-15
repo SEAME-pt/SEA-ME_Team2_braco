@@ -255,6 +255,9 @@ private:
             case protocol::SET_GRIPPER_STATE:  // 1 closes, 0 opens (at once), speed
                 if (f.data.size() == 2) s.gripper = f.data[0] ? s.gripperClosesAt : 98;
                 return {};
+            case protocol::SET_GRIPPER_VALUE:  // to the value (at once), an object stops it
+                if (f.data.size() == 2) s.gripper = std::max<int>(f.data[0], s.gripperClosesAt);
+                return {};
             case protocol::GET_GRIPPER_VALUE:
                 data = {static_cast<uint8_t>(s.gripper)};
                 break;

@@ -100,6 +100,10 @@ TEST_F(FakeArm, SendAngleUsesTheLastCommandedPose) {
 TEST_F(FakeArm, GripperAndColour) {
     arm_->setGripperState(5, 70);  // any non-zero state closes
     EXPECT_EQ(sent(), frame(mc::protocol::SET_GRIPPER_STATE, {1, 70}));
+    arm_->setGripperValue(40, 60);
+    EXPECT_EQ(sent(), frame(mc::protocol::SET_GRIPPER_VALUE, {40, 60}));
+    arm_->setGripperValue(150, 60);  // clamped to fully open
+    EXPECT_EQ(sent(), frame(mc::protocol::SET_GRIPPER_VALUE, {100, 60}));
     arm_->setColor(1, 2, 3);
     EXPECT_EQ(sent(), frame(mc::protocol::SET_COLOR, {1, 2, 3}));
 }
