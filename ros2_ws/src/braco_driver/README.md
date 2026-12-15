@@ -26,6 +26,7 @@ crash independently while the port keeps a single owner. It never powers the arm
 | srv | `/arm/power_on`, `/arm/release_servos`, `/arm/release_stop` | `std_srvs/Trigger` |
 | srv | `/arm/set_gripper`, `/arm/set_read_only` | `std_srvs/SetBool` |
 | srv | `/arm/get_gripper` | `braco_interfaces/GetGripper`: how open the gripper is |
+| srv | `/arm/set_gripper_value` | `braco_interfaces/SetGripperValue`: the gripper to an opening |
 
 **Control owner** ([ADR-0002](../../../docs/decisions/ADR-0002-unique-control.md)): one client moves the arm at a time.
 `/arm/take_control` gives the control to a `source` (`web`, `joystick`, `script`, `mission`) when it is free,
@@ -34,7 +35,7 @@ Motion (`JOINTS`, `ALL_ANGLES`) is obeyed only from the owner; **STOP and HALT a
 the control with `release`, when another client forces it, after `control_idle_s` (5 s) without motion, or on a STOP.
 
 **STOP latch** (ADR-0005): `STOP` is the emergency stop. It stops the arm, drops pending motion, frees the control
-and latches: motion, `take_control` (even `force`), `power_on`, `set_gripper`, `release_servos` and
+and latches: motion, `take_control` (even `force`), `power_on`, `set_gripper(_value)`, `release_servos` and
 `set_read_only false` are refused until `/arm/release_stop` (`make resume`), which is refused for `stop_hold_s` (3 s)
 after the last STOP. The release moves nothing. Routine stops (stick released, a move that timed out) send `HALT`:
 the arm stops, nothing latches, the owner keeps the control.
@@ -43,7 +44,7 @@ the arm stops, nothing latches, the owner keeps the control.
 angles come back; when they do, the stop is sent again and the latch holds until a person releases it. It is seen
 about 1.3 s after the loss (2.5 s at most): while the arm does not answer, temperatures and voltages are published
 invalid without waiting on the port.
-`power_on`, `set_gripper` and `release_servos` carry no source: clients call them only while they own the
+`power_on`, `set_gripper(_value)` and `release_servos` carry no source: clients call them only while they own the
 control. The rule is `ControlLease` (`include/braco_driver/control.hpp`), tested by `test/test_control.cpp`.
 
 ```bash
@@ -53,6 +54,9 @@ ros2 service call /arm/take_control braco_interfaces/srv/TakeControl "{source: s
 ```
 
 **Gripper:** `/arm/set_gripper` answers once the command is sent, with the gripper still moving (about 1.2 s).
+`/arm/set_gripper_value` moves it to an opening, 0 (closed) to 100 (open; more is refused): an object stops the
+fingers before, and the closer the value is to where they stop, the less they squeeze. Same rules as `set_gripper`.
+Not yet tried on the real arm (command `0x67`).
 `/arm/get_gripper` reads once how open it is, 0 (closed) to 100 (open): wait for the motion to end, then a value in
 between means something is between the fingers
 ([measured values](../../../docs/hardware/protocol_commands.md#gripper-value)). `success: false` means no valid reply

@@ -26,6 +26,7 @@
 //   srv  /arm/power_on               std_srvs/Trigger
 //   srv  /arm/release_servos         std_srvs/Trigger
 //   srv  /arm/set_gripper            std_srvs/SetBool (true = close)
+//   srv  /arm/set_gripper_value      braco_interfaces/SetGripperValue (0 closed .. 100 open)
 //   srv  /arm/get_gripper            braco_interfaces/GetGripper (0 closed .. 100 open)
 //   srv  /arm/set_read_only          std_srvs/SetBool (true = rest mode)
 //   pub  /arm/read_only              std_msgs/Bool (latched)
@@ -39,7 +40,7 @@
 // only from the ArmCommand.source that holds the control (ControlLease); STOP and HALT
 // always pass, whoever sends them. The owner takes it with /arm/take_control (force takes
 // it from another owner and drops that owner's pending motion) and loses it after
-// control_idle_s without motion. power_on, set_gripper and release_servos carry no
+// control_idle_s without motion. power_on, set_gripper(_value) and release_servos carry no
 // source: clients call them only while they own the control.
 //
 // Rest mode (read_only): motion, gripper and power_on are refused, but the
@@ -48,7 +49,7 @@
 //
 // STOP latch (docs/decisions/ADR-0005-stop-latch.md): there is no hardwired e-stop, so a
 // STOP from anyone stops the arm, drops pending motion, frees the control and latches.
-// While latched, motion, take_control (even force), power_on, set_gripper,
+// While latched, motion, take_control (even force), power_on, set_gripper(_value),
 // release_servos (the arm would drop) and set_read_only false are refused, whoever asks.
 // Only /arm/release_stop clears it, and only stop_hold_s after the last STOP; another
 // STOP restarts that hold. The release moves nothing: the control stays free and a
@@ -72,7 +73,7 @@
 // and while inactive.
 //
 // Lifecycle (#95): configure opens the port and starts monitoring; only an active driver
-// moves. While inactive, motion, take_control, power_on, set_gripper, release_servos and
+// moves. While inactive, motion, take_control, power_on, set_gripper(_value), release_servos and
 // set_read_only false are refused; STOP, HALT, LED, rest on and release_stop still work.
 // Deactivate is a STOP.
 
@@ -96,6 +97,7 @@
 #include "braco_interfaces/msg/servo_temperatures.hpp"
 #include "braco_interfaces/msg/servo_voltages.hpp"
 #include "braco_interfaces/srv/get_gripper.hpp"
+#include "braco_interfaces/srv/set_gripper_value.hpp"
 #include "braco_interfaces/srv/take_control.hpp"
 #include "mycobot.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -138,6 +140,7 @@ private:
   using ServoTemperatures = braco_interfaces::msg::ServoTemperatures;
   using ServoVoltages = braco_interfaces::msg::ServoVoltages;
   using GetGripper = braco_interfaces::srv::GetGripper;
+  using SetGripperValue = braco_interfaces::srv::SetGripperValue;
   using TakeControl = braco_interfaces::srv::TakeControl;
 
   struct Target
@@ -247,6 +250,7 @@ private:
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr release_srv_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr gripper_srv_;
   rclcpp::Service<GetGripper>::SharedPtr get_gripper_srv_;
+  rclcpp::Service<SetGripperValue>::SharedPtr gripper_value_srv_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr read_only_srv_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr read_only_pub_;
   rclcpp::Service<TakeControl>::SharedPtr take_control_srv_;

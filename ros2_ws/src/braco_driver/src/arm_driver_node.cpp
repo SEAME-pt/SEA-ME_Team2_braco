@@ -186,6 +186,25 @@ ArmDriver::CallbackReturn ArmDriver::on_configure(const rclcpp_lifecycle::State 
           std::this_thread::sleep_for(command_gap_);
         });
     });
+  gripper_value_srv_ = create_service<SetGripperValue>(
+    "arm/set_gripper_value",
+    [this](SetGripperValue::Request::ConstSharedPtr req, SetGripperValue::Response::SharedPtr res) {
+      if (refuseInRest(res->success, res->message, "set gripper value")) {return;}
+      if (req->value > mycobot::GRIPPER_VALUE_MAX) {
+        res->success = false;
+        res->message = "set gripper value: " + std::to_string(req->value) + " is over " +
+        std::to_string(mycobot::GRIPPER_VALUE_MAX);
+        return;
+      }
+      const int value = req->value;
+      const std::string what = "gripper to " + std::to_string(value);
+      runSerial(
+        res->success, res->message, what.c_str(),
+        [this, value]() {
+          mc_->setGripperValue(value, gripper_speed_);
+          std::this_thread::sleep_for(command_gap_);   // as set_gripper: keeps the port
+        });
+    });
   get_gripper_srv_ = create_service<GetGripper>(
     "arm/get_gripper",
     [this](GetGripper::Request::ConstSharedPtr, GetGripper::Response::SharedPtr res) {
@@ -250,6 +269,7 @@ ArmDriver::CallbackReturn ArmDriver::on_cleanup(const rclcpp_lifecycle::State &)
   release_srv_.reset();
   gripper_srv_.reset();
   get_gripper_srv_.reset();
+  gripper_value_srv_.reset();
   read_only_srv_.reset();
   take_control_srv_.reset();
   release_stop_srv_.reset();
