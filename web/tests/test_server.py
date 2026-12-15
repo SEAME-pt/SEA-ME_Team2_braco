@@ -5,6 +5,7 @@ make ci
 
 import math
 import os
+import re
 import sys
 import time
 
@@ -17,7 +18,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
 from web.server import app as app_module  # noqa: E402
-from web.server import arm, camera, docs, github, mission, role, ros  # noqa: E402
+from web.server import arm, camera, docs, github, mission, model, role, ros  # noqa: E402
 from web.server.app import app  # noqa: E402
 from web.server.session import ControlError  # noqa: E402
 
@@ -547,6 +548,59 @@ def test_sprints_api(client, fake_github):
 @pytest.mark.parametrize('path', STATIC_FILES)
 def test_static_files_served(client, path):
     assert client.get('/' + path).status_code == 200
+
+
+def test_every_mesh_and_texture_of_the_urdf_is_served(client):
+    urdf = client.get('/model/urdf/braco.urdf')
+    assert urdf.status_code == 200 and '<robot name="braco">' in urdf.text
+    meshes = set(re.findall(r'package://braco_description/([^"]+)', urdf.text))
+    assert len(meshes) == 16
+    for mesh in meshes:
+        r = client.get('/model/' + mesh)
+        assert r.status_code == 200 and '<COLLADA' in r.text, mesh
+        for image in re.findall(r'<init_from>([^<]+\.png)</init_from>', r.text):
+            folder = mesh.rsplit('/', 1)[0]
+            texture = client.get('/model/{}/{}'.format(folder, image))
+            assert texture.status_code == 200, image
+            assert texture.headers['content-type'] == 'image/png'
+
+
+def test_model_is_compressed_once(client, monkeypatch):
+    path = '/model/meshes/arm/link3.dae'
+    plain = client.get(path, headers={'Accept-Encoding': 'identity'})
+    assert 'content-encoding' not in plain.headers
+    packed = client.get(path, headers={'Accept-Encoding': 'gzip'})
+    assert packed.headers['content-encoding'] == 'gzip'
+    assert int(packed.headers['content-length']) < len(plain.content) / 2
+    assert packed.content == plain.content
+
+    def compress(*_args, **_kwargs):
+        raise AssertionError('compressed twice')
+
+    monkeypatch.setattr(model.gzip, 'compress', compress)
+    assert client.get(path, headers={'Accept-Encoding': 'gzip'}).status_code == 200
+
+
+def test_model_reload_is_not_modified(client):
+    first = client.get('/model/urdf/braco.urdf')
+    assert first.headers['cache-control'] == 'no-cache'
+    again = client.get('/model/urdf/braco.urdf', headers={'If-None-Match': first.headers['etag']})
+    assert again.status_code == 304 and again.content == b''
+
+
+@pytest.mark.parametrize(
+    'path',
+    [
+        'urdf/braco.urdf.xacro',
+        'meshes',
+        'meshes/LICENSE.elephantrobotics',
+        'meshes/arm/missing.dae',
+        '%2e%2e/%2e%2e/%2e%2e/docker/.env',
+        'meshes/%2e%2e/package.xml',
+    ],
+)
+def test_model_serves_nothing_else(client, path):
+    assert client.get('/model/' + path).status_code == 404
 
 
 def test_index_is_root(client):

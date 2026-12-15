@@ -37,7 +37,7 @@ from fastapi.responses import PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import docs, github, ros
+from . import docs, github, model, ros
 from .arm import (
     JOINT_LIMITS,
     POSES,
@@ -465,6 +465,21 @@ def camera_stream():
         headers={'Cache-Control': 'no-store'},
         media_type='multipart/x-mixed-replace; boundary=' + BOUNDARY,
     )
+
+
+# ---- 3D model ---------------------------------------------------------------------------
+
+
+@app.get('/model/{path:path}')
+def model_file(path: str, request: Request):
+    """braco_description's urdf/braco.urdf and meshes/, for the page's 3D arm."""
+    file = model.find(path)
+    if file is None:
+        raise HTTPException(status_code=404, detail='model file not found')
+    status, body, headers = model.load(
+        file, request.headers.get('accept-encoding', ''), request.headers.get('if-none-match', '')
+    )
+    return Response(content=body, status_code=status, headers=headers)
 
 
 # ---- websockets ---------------------------------------------------------------------
