@@ -422,6 +422,19 @@ TEST_F(ArmMovesTest, ZeroLeavesRestThenPowersOnThenMoves)
   EXPECT_FALSE(driver_->commands().empty());
 }
 
+TEST_F(ArmMovesTest, IdleLeavesRestThenPowersOnThenMovesToTheIdlePose)
+{
+  start({20, 10, -10, 0, 0, 0});
+  EXPECT_TRUE(braco_bringup::idle(*arm_));
+  EXPECT_EQ(
+    driver_->events(),
+    (std::vector<std::string>{"take_control", "rest_off", "power_on"}));
+  const auto last = driver_->commands().back();
+  for (size_t i = 0; i < 6; ++i) {
+    EXPECT_NEAR(last.angles_deg[i], mycobot::IDLE_ANGLES[i], mycobot::POSE_TOLERANCE_DEG);
+  }
+}
+
 TEST_F(ArmMovesTest, ParkMovesThenReleasesThenRests)
 {
   start(mycobot::ZERO_ANGLES);
