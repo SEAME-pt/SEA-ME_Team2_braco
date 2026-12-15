@@ -36,10 +36,13 @@ How good it is depends on the intrinsics (about 2 px, camera.yaml) and on where 
 camera on the wrist (from the drawings, no hand-eye calibration yet): it prints the difference to
 the corners in the file, to check before --write.
 
---move takes the tcp, pointing down, VIEW_HEIGHT_M above the centre of the board in the file,
-then waits SETTLE_S: the camera then sees the whole board (65 deg wide, 41.5 mm off the tool's
-axis). The arm moves: on the real arm follow docs/guides/safety.md section 9. Needs the
-move_to_pose node (move_to_pose.launch.py) and the camera node.
+--move first puts the camera over the board of the file, looking down, its image's x along the
+files: the first of VIEWS that plans. The board's centre lands right of the image's centre, away
+from the gripper, which fills the image's left (2026-12-15: from 0.24 m with the tool pointing
+down, the gripper hid a third of the board and the board did not fit). Then it waits SETTLE_S.
+The arm moves: on the real arm follow docs/guides/safety.md section 9. Needs the move_to_pose node
+(move_to_pose.launch.py) and the camera node. When the board is not found the last image is saved
+to LAST_IMAGE (ros2_ws/log on the host).
 """
 
 import argparse
@@ -51,7 +54,10 @@ import time
 
 INNER = 7               # inner corners per side of an 8x8 board
 FRAMES = 10             # images measured; the median of each corner is kept
-VIEW_HEIGHT_M = 0.12    # --move: the tcp this far above the board's centre (the camera ~0.24 m)
+# --move: (camera height over the board in m, image column of the board's centre, image x along
+# base_link +y or -y), tried in order. The inner corners (150 mm) are ~250 px wide from 0.30 m.
+# Planned with /compute_ik on 2026-12-15: 0.30 m reaches with +y, 0.33 m with neither.
+VIEWS = ((0.30, 470, 1), (0.28, 470, 1), (0.30, 400, -1), (0.26, 440, 1))
 VIEW_VELOCITY = 0.3     # --move: velocity_scaling of the move over the board
 SETTLE_S = 1.5          # --move: wait for the arm to stand still before the images
 # --write: the --ghost low point this far above the grasp height. The corners read by hand were
@@ -59,6 +65,7 @@ SETTLE_S = 1.5          # --move: wait for the arm to stand still before the ima
 # the camera they are where the real tip touches, so 2 mm keeps the tip where it went (2026-12-15).
 CAMERA_LIFT_M = 0.002
 TIMEOUT_S = 15.0
+LAST_IMAGE = '/ws/log/locate_board.jpg'
 
 
 def object_points(square_m, inner=INNER):
@@ -154,35 +161,91 @@ def transform_matrix(t):
         [0.0, 0.0, 0.0, 1.0]])
 
 
-def move_over(node, board, chess_move):
-    """Take the tcp, pointing down, VIEW_HEIGHT_M over the board's centre; '' when there."""
+def view_pose(centre, tcp_from_camera, height, column, sign, fx=497.6, cx=326.5):
+    """
+    Return the 4x4 tcp pose that puts the camera `height` over the board, looking down.
+
+    The camera's x (the image's right) along base_link y times `sign`, its z down; the board's
+    centre at image column `column`. tcp_from_camera: the camera's 4x4 pose in the tcp frame.
+    """
+    import numpy as np
+    x = np.array([0.0, float(sign), 0.0])
+    z = np.array([0.0, 0.0, -1.0])
+    camera = np.eye(4)
+    camera[:3, :3] = np.column_stack([x, np.cross(z, x), z])
+    aside = (column - cx) / fx * height   # the board's centre this far along the camera's x
+    camera[:3, 3] = np.asarray(centre) - aside * x + np.array([0.0, 0.0, height])
+    return camera @ np.linalg.inv(np.asarray(tcp_from_camera))
+
+
+def quaternion(rot):
+    """Return [x, y, z, w] of a 3x3 rotation matrix (Shepperd: also at 180 deg)."""
+    import numpy as np
+    m = np.asarray(rot, np.float64)
+    trace = m[0, 0] + m[1, 1] + m[2, 2]
+    if trace > 0.0:
+        s = 2.0 * np.sqrt(1.0 + trace)
+        q = [(m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, s / 4]
+    elif m[0, 0] >= m[1, 1] and m[0, 0] >= m[2, 2]:
+        s = 2.0 * np.sqrt(1.0 + m[0, 0] - m[1, 1] - m[2, 2])
+        q = [s / 4, (m[0, 1] + m[1, 0]) / s, (m[0, 2] + m[2, 0]) / s, (m[2, 1] - m[1, 2]) / s]
+    elif m[1, 1] >= m[2, 2]:
+        s = 2.0 * np.sqrt(1.0 - m[0, 0] + m[1, 1] - m[2, 2])
+        q = [(m[0, 1] + m[1, 0]) / s, s / 4, (m[1, 2] + m[2, 1]) / s, (m[0, 2] - m[2, 0]) / s]
+    else:
+        s = 2.0 * np.sqrt(1.0 - m[0, 0] - m[1, 1] + m[2, 2])
+        q = [(m[0, 2] + m[2, 0]) / s, (m[1, 2] + m[2, 1]) / s, s / 4, (m[1, 0] - m[0, 1]) / s]
+    return [float(v) for v in q]
+
+
+def move_over(node, board, chess_move, tf):
+    """Put the camera over the board: the first of VIEWS that plans; '' when there."""
     import rclpy
     from braco_interfaces.action import MoveToPose
     from rclpy.action import ActionClient
+    from rclpy.duration import Duration
+    from rclpy.time import Time
 
     client = ActionClient(node, MoveToPose, 'move_to_pose')
     if not client.wait_for_server(timeout_sec=10.0):
         return 'no /move_to_pose: is braco_mission move_to_pose.launch.py running?'
-    c = board['corners']
-    centre = [sum(c[k][i] for k in c) / 4 for i in range(3)]
-    goal = MoveToPose.Goal()
-    goal.target.header.frame_id = board['frame']
-    p = goal.target.pose
-    p.position.x, p.position.y, p.position.z = centre[0], centre[1], centre[2] + VIEW_HEIGHT_M
-    p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w = board['orientation']
-    goal.velocity_scaling = VIEW_VELOCITY
-    result = chess_move.call(node, client, goal, 'over the board')
-    if result is None:
-        return 'goal refused'
-    if not result.success and not result.message.startswith('outside the tolerance'):
-        return result.message
+    try:
+        t = tf.lookup_transform('tcp', 'camera_optical_frame', Time(),
+                                timeout=Duration(seconds=5.0))
+    except Exception as e:   # noqa: BLE001: tf2 raises several kinds
+        return 'no tcp -> camera_optical_frame transform: %s' % e
+    tcp_from_camera = transform_matrix(t.transform)
+    c = [chess_move.square_centre(board, k) for k in chess_move.CORNERS]
+    centre = [sum(p[i] for p in c) / 4 for i in range(3)]
+    why = 'no view in VIEWS'
+    for height, column, sign in VIEWS:
+        pose = view_pose(centre, tcp_from_camera, height, column, sign)
+        goal = MoveToPose.Goal()
+        goal.target.header.frame_id = board['frame']
+        p = goal.target.pose
+        p.position.x, p.position.y, p.position.z = pose[:3, 3]
+        p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w = quaternion(
+            pose[:3, :3])
+        goal.velocity_scaling = VIEW_VELOCITY
+        print('camera %.2f m over the board, image x along %sy'
+              % (height, '+' if sign > 0 else '-'))
+        result = chess_move.call(node, client, goal, 'over the board')
+        if result is None:
+            return 'goal refused'
+        if result.success or result.message.startswith('outside the tolerance'):
+            break
+        why = result.message
+        if not result.message.startswith('no plan'):
+            return why
+    else:
+        return why
     end = time.monotonic() + SETTLE_S
     while time.monotonic() < end:
         rclpy.spin_once(node, timeout_sec=0.05)
     return ''
 
 
-def measure(node, frame, square_m, frames=FRAMES):
+def measure(node, tf, frame, square_m, frames=FRAMES):
     """Return (readings, why): name_corners() of each image where the board was found."""
     import cv2
     import numpy as np
@@ -191,15 +254,11 @@ def measure(node, frame, square_m, frames=FRAMES):
     from rclpy.qos import qos_profile_sensor_data
     from rclpy.time import Time
     from sensor_msgs.msg import CameraInfo, CompressedImage
-    from tf2_ros import Buffer, TransformListener
-
-    tf = Buffer()
-    TransformListener(tf, node)
     info, images = [], []
     node.create_subscription(CameraInfo, 'camera/camera_info', info.append, 10)
     node.create_subscription(CompressedImage, 'camera/image_raw/compressed', images.append,
                              qos_profile_sensor_data)
-    readings, seen, end = [], 0, time.monotonic() + TIMEOUT_S
+    readings, seen, end, gray = [], 0, time.monotonic() + TIMEOUT_S, None
     while len(readings) < frames and time.monotonic() < end:
         rclpy.spin_once(node, timeout_sec=0.05)
         if not info or not images:
@@ -210,7 +269,8 @@ def measure(node, frame, square_m, frames=FRAMES):
         gray = cv2.imdecode(np.frombuffer(bytes(image.data), np.uint8), cv2.IMREAD_GRAYSCALE)
         if gray is None:
             continue
-        found, corners = cv2.findChessboardCornersSB(gray, (INNER, INNER))
+        found, corners = cv2.findChessboardCornersSB(
+            gray, (INNER, INNER), flags=cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY)
         if not found:
             continue
         try:
@@ -229,7 +289,10 @@ def measure(node, frame, square_m, frames=FRAMES):
     if not seen:
         return readings, 'no image on /camera/image_raw/compressed: is the camera plugged in?'
     if not readings:
-        return readings, 'the board was not found in %d images: empty board, all in view?' % seen
+        saved = gray is not None and os.path.isdir(os.path.dirname(LAST_IMAGE)) \
+            and cv2.imwrite(LAST_IMAGE, gray)
+        return readings, 'the board was not found in %d images: empty board, all in view?%s' % (
+            seen, ' (last image: %s)' % LAST_IMAGE if saved else '')
     return readings, ''
 
 
@@ -261,18 +324,21 @@ def main():
     square_m = float(yaml.safe_load(text).get('square_size_m', 0.025))
 
     import rclpy
+    from tf2_ros import Buffer, TransformListener
     rclpy.init()
     node = rclpy.create_node('locate_board')
+    tf = Buffer()
+    TransformListener(tf, node)
     try:
         if args.move:
             if not args.yes and input('Move the arm over the board? [y/N] ').strip() != 'y':
                 print('nothing moved')
                 return 1
-            why = move_over(node, board, chess_move)
+            why = move_over(node, board, chess_move, tf)
             if why:
                 print('over the board: %s' % why)
                 return 1
-        readings, why = measure(node, board['frame'], square_m)
+        readings, why = measure(node, tf, board['frame'], square_m)
         if why:
             print(why)
             return 1
