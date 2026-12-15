@@ -55,11 +55,11 @@ up, over the to square, down, open it, up, with /move_to_pose, /move_cartesian a
 directly: no /pick_and_place, so no grasp check; a move that ends outside the node's tolerance
 goes on (the real arm misses it by 6 to 10 mm). The low point is --ghost-lift-mm (default 18)
 above the piece's grasp height, GHOST_RELEASE_M more at the place; over a square the tcp is
-at least GHOST_TRAVEL_M above the board. The gripper: on the real arm (/arm/set_gripper present)
-it can only open or close fully; in Gazebo it closes to GHOST_CLOSE (0 closed .. 1 open), not
-fully. Both squares are checked before the arm moves. The lines down and up run at
-NEAR_VELOCITY, the trips over the squares at TRIP_VELOCITY (each capped by move_to_pose's
-max_velocity_scaling).
+at least GHOST_TRAVEL_M[0] above the board (the next one where that is out of reach). The
+gripper: on the real arm (/arm/set_gripper present) it can only open or close fully; in Gazebo
+it closes to GHOST_CLOSE (0 closed .. 1 open), not fully. Both squares are checked before the
+arm moves. The lines down and up run at NEAR_VELOCITY, the trips over the squares at
+TRIP_VELOCITY (each capped by move_to_pose's max_velocity_scaling).
 """
 
 import argparse
@@ -81,7 +81,8 @@ TILTS_DEG = (0, 3, -3, 6, -6, 9, -9, 12, -12)
 GHOST_LIFT_M = 0.018   # --ghost: the low point this far above the grasp height
 # --ghost: over a square the tcp is at least this far above the board (4.5 in), so a piece in the
 # fingers clears the others on the way (2026-12-15: the trips at approach_height_m were too low).
-GHOST_TRAVEL_M = 0.115
+# The next height where the first is out of reach: h1 plans from 100 mm (at -12 deg), not 115.
+GHOST_TRAVEL_M = (0.115, 0.100)
 # --ghost: a piece is let go this far above where it was picked: pressed onto the board, the
 # arm pushed on and dropped when the fingers opened (2026-12-15).
 GHOST_RELEASE_M = 0.005
@@ -584,22 +585,25 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                 say('   %s: %s: again' % (label, result.message))
                 time.sleep(0.5)
 
-        def ends(xyz, name, board_z):
+        def ends(xyz, name, top_z):
             x, y, z = xyz
             low = [x, y, z + lift_m + (GHOST_RELEASE_M if name == 'place' else 0.0)]
-            return low, [x, y, max(low[2] + approach_height_m, board_z + GHOST_TRAVEL_M)]
+            return low, [x, y, max(low[2] + approach_height_m, top_z)]
 
         def first_tilt(xyz, name, board_z):
-            """Return the first tilt of TILTS_DEG whose line down plans at xyz, or None."""
-            low, top = ends(xyz, name, board_z)
-            return next((d for d in TILTS_DEG
-                         if line_ok(low, top, tilted(board['orientation'], xyz[0], xyz[1], d))),
-                        None)
+            """Return (tilt, top z): the first of GHOST_TRAVEL_M x TILTS_DEG that plans."""
+            for travel in GHOST_TRAVEL_M:
+                low, top = ends(xyz, name, board_z + travel)
+                for d in TILTS_DEG:
+                    if line_ok(low, top, tilted(board['orientation'], xyz[0], xyz[1], d)):
+                        return d, board_z + travel
+            return None
 
-        def visit(name, xyz, board_z, first):
+        def visit(name, xyz, first):
             """Over the square, down, the gripper, up; '' when done, else why it stopped."""
             x, y, z = xyz
-            low, top = ends(xyz, name, board_z)
+            first, top_z = first
+            low, top = ends(xyz, name, top_z)
             for deg in [first] + [d for d in TILTS_DEG if d != first]:
                 q = tilted(board['orientation'], x, y, deg)
                 if deg != first and not line_ok(low, top, q):   # first: checked already
@@ -654,7 +658,7 @@ def run_ghost(board, steps, approach_height_m, lift_m):
         for i, step in enumerate(steps, 1):
             say('%d. %s (ghost) ...' % (i, step['what']))
             for name in ('pick', 'place'):
-                why = visit(name, step[name], step['board_z'][name], firsts[i, name])
+                why = visit(name, step[name], firsts[i, name])
                 if why:
                     say('   %s: %s' % (name, why))
                     return 1
