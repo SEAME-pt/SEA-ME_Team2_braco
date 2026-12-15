@@ -1,0 +1,21 @@
+# The planning problems plan_time.py times: each a fixed start (joint1..joint6, radians) and a
+# goal pose of the tcp, named after a pose of braco_mission's goal_set.yaml (`start` or one of its
+# `pose` goals). The start is fixed, not the arm's current state, so the Raspberry Pi and the PC
+# solve the same problem and only the machine differs.
+#
+# The starts are the joints goal_set.yaml computed its poses from (the FK in its comments): each
+# case goes from one of those poses to another, a point-to-point plan as /move_to_pose makes.
+
+cases:
+  - name: start_to_turn
+    start: [0.0, -0.5, -1.0, -0.1, 0.0, 0.0]     # goal_set.yaml `start`
+    goal: pose_turn
+  - name: start_to_tilted
+    start: [0.0, -0.5, -1.0, -0.1, 0.0, 0.0]
+    goal: pose_tilted
+  - name: turn_to_start
+    start: [0.3, -0.5, -1.0, -0.1, 0.0, 0.0]     # goal_set.yaml `pose_turn`
+    goal: start
+  - name: tilted_to_start
+    start: [-0.3, -0.3, -1.2, 0.2, 0.0, 0.3]     # goal_set.yaml `pose_tilted`
+    goal: start
