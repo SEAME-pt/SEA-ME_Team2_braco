@@ -5,8 +5,8 @@ the lab bench), plans for the group `arm`
 (joint1..joint6, for the tool tip `tcp`) within the same joint limits as the rest of the stack, and sends the plans
 to `arm_controller`.
 
-On the real arm `move_group` runs on the Raspberry Pi (the `mission` container), or on a PC with `make moveit`, and
-reaches the arm on the Jetson through DDS: the Jetson builds only what the real arm needs, without MoveIt 2
+On the real arm `move_group` runs only on the Raspberry Pi (the `mission` container) and reaches the arm on the
+Jetson over the cable: the Jetson builds only what the real arm needs, without MoveIt 2
 ([architecture.md](../../../docs/architecture/architecture.md#6-packages)). Its memory and CPU:
 [resources.md](../../../docs/architecture/resources.md#per-process).
 
@@ -22,7 +22,7 @@ reaches the arm on the Jetson through DDS: the Jetson builds only what the real 
 | `config/moveit.rviz` | RViz with the MotionPlanning panel on `arm` |
 | `launch/demo.launch.py` | ros2_control with the mock hardware, then `move_group` and RViz once `arm_controller` is active |
 | `launch/sim.launch.py` | Gazebo (`braco_simulation`'s `gazebo.launch.py`), then the domain check (`--target sim`), then `move_group` and RViz once `arm_controller` is active |
-| `launch/real.launch.py` | The real arm, from the PC: the domain check (`--target real`), then `move_group` and RViz (`make moveit`) |
+| `launch/real.launch.py` | The real arm, on the Pi: the domain check (`--target real`), then `move_group` (`braco_mission`'s `mission.launch.py` includes it without RViz); its exit ends the launch |
 | `launch/rviz.launch.py` | RViz only, on a `move_group` already running (`make rviz-gui`) |
 | `.setup_assistant` | Lets MoveItConfigsBuilder and the Setup Assistant find the model and the SRDF |
 
@@ -89,11 +89,12 @@ arm (`make up`: `arm_driver`, `braco_hardware`, `arm_controller`). Its image has
 Raspberry Pi, on the arm's domain (22): there `make up` starts it, without RViz, together with `move_to_pose`
 (`braco_mission`'s `mission.launch.py`, in the `mission` container).
 
-From a PC instead, for RViz (not while the Pi's `move_group` runs: two of them would answer the same goals):
+Never from a PC: a second `move_group` on domain 22 would send goals to the same `arm_controller`, and a PC cannot
+see the Pi's nodes to check for one. `make moveit` refuses on every machine. By hand, on the Pi with `mission` stopped
+(`make down`):
 
 ```bash
-make moveit              # domain check, then move_group + RViz (Ctrl+C ends it)
-make moveit RVIZ=false   # move_group only
+make run CMD='ros2 launch braco_moveit_config real.launch.py rviz:=false'
 ```
 
 `real.launch.py` first runs `docker/tests/domain-check.sh --target real`: domain 22, one `/joint_states` publisher

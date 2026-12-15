@@ -5,7 +5,7 @@
 #   domain-check.sh --target sim      MoveIt on Gazebo: this shell must NOT be on the arm's domain
 #
 # Run it in the shell that will start MoveIt (a dev shell), or with make domain-check [TARGET=sim]. The MoveIt
-# launches run it first: real.launch.py (make moveit) with --target real, sim.launch.py with --target sim.
+# launches run it first: real.launch.py (the Pi's mission) with --target real, sim.launch.py with --target sim.
 # The real arm: one /joint_states publisher (arm_driver), no /clock, one controller_manager (braco_hardware). A
 # simulation (Gazebo + ros2_control) adds a /joint_states publisher (joint_state_broadcaster), /clock and a
 # controller_manager.

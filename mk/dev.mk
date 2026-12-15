@@ -1,11 +1,11 @@
 # mk/dev.mk - working on the code, in the `dev` container: shell run build test sim-gui gaze-gui rviz-gui camera-gui
-# moveit, plus clean.
+# camera-calibrate moveit, plus clean.
 #
 # `dev` is the same image as the system, with the workspace mounted at /ws, so a build here is what the system runs
 # after `make restart`. PC: started by `make up` or by these commands, and kept up. Jetson: a throw-away container
 # per command (`run --rm`), gone when the command ends.
 
-.PHONY: shell run build test sim-gui gaze-gui rviz-gui camera-gui moveit clean
+.PHONY: shell run build test sim-gui gaze-gui rviz-gui camera-gui camera-calibrate moveit clean
 
 ##@ Development (in the dev container)
 
@@ -66,16 +66,20 @@ else
 	$(call gui_start,$(CAMERA_GUI),-e ROS_DOMAIN_ID=$(ARM_ROS_DOMAIN_ID))
 endif
 
-# MoveIt on the real arm (#101): the Jetson image has no MoveIt, so move_group runs here, on the arm's domain.
-# real.launch.py runs the domain check (#103) first and stops on FAIL. In the foreground: Ctrl-C ends it.
-# RVIZ=false on the command line: no RViz window; WAIT=<s>: longer discovery for the domain check, as
-# make domain-check. Read docs/guides/safety.md §9 first.
-MOVEIT_RVIZ = $(if $(filter command line,$(origin RVIZ)),$(RVIZ),true)
-moveit: _image _dev_up ## PC: MoveIt on the real arm: domain check, then move_group + RViz (RVIZ=false: none)
-	@[ "$(ROLE)" = pc ] || { echo "$@: MoveIt runs on the PC (the Jetson image has none)" >&2; exit 1; }
-	$(call dev_cmd,-e ROS_DOMAIN_ID=$(ARM_ROS_DOMAIN_ID) -e ARM_ROS_DOMAIN_ID=$(ARM_ROS_DOMAIN_ID) \
-	  $(if $(filter command line,$(origin WAIT)),-e WAIT=$(WAIT))) \
-	  ros2 launch braco_moveit_config real.launch.py rviz:=$(MOVEIT_RVIZ)
+# The real camera only, on the arm's domain. In the foreground: Esc in the window ends it. SIZE/SQUARE: the board
+# (defaults in braco_camera's calibrate script).
+camera-calibrate: _image _dev_up ## PC: calibrate the real camera with a chessboard (SIZE=7x7 SQUARE=0.025), into ros2_ws/log/camera_calibration
+	@[ "$(ROLE)" = pc ] || { echo "$@: the calibrator runs on the PC" >&2; exit 1; }
+	$(call dev_cmd,-e ROS_DOMAIN_ID=$(ARM_ROS_DOMAIN_ID) $(if $(SIZE),-e SIZE=$(SIZE)) $(if $(SQUARE),-e SQUARE=$(SQUARE))) \
+	  ros2 run braco_camera calibrate
+
+# MoveIt on the real arm runs only on the Pi, in `mission` (ADR-0007, #166): a second move_group on the arm's domain
+# (a PC's) could send goals to arm_controller too, which drops the running goal for the newest. The PCs never see
+# the Pi's nodes (cable only), so no domain check could catch it. The target stays to say where MoveIt went.
+moveit: ## Refuses: MoveIt on the real arm runs in the Pi's mission (make up there); a PC's, on make up SIM=1
+	@echo "$@: MoveIt on the real arm runs only on the Pi, in the mission container: make up there, make web for the page." >&2
+	@echo "$@: on a PC, MoveIt runs on the simulation: make up SIM=1 (SIM_MOVEIT=true), then make rviz-gui." >&2
+	@exit 1
 
 clean: _role ## Delete colcon's build/ install/ log/ and the ROS logs (~/.ros/log, here and in the containers)
 	rm -rf $(WS_DIR)/build $(WS_DIR)/install $(WS_DIR)/log $(HOME)/.ros/log

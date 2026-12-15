@@ -20,7 +20,7 @@ its generate_launch_description() called: MoveItConfigsBuilder runs xacro and re
 dirs of braco_workcell, braco_description and this package. The exit handlers are driven with
 a ProcessExited event: a spawner that succeeds starts the domain check (#103), one that fails
 shuts the launch down; a check that passes starts move_group and RViz, one that fails shuts the
-launch down.
+launch down. On the real arm, move_group's exit shuts the launch down too.
 """
 
 import importlib.util
@@ -226,6 +226,19 @@ def test_real_check_pass_starts_moveit(real_ld):
     rviz = of_type(started, Node)[1]
     assert rviz_enabled(rviz, 'true')
     assert not rviz_enabled(rviz, 'false')
+
+
+@pytest.mark.parametrize('returncode', [0, 1, -9])
+def test_real_move_group_exit_shuts_down(real_ld, returncode):
+    """move_group exits, for any reason: the launch shuts down (the Pi's container stops)."""
+    check, check_handler = real_check(real_ld)
+    started = check_handler.handle(exited(check, 0), LaunchContext())
+    move_group, rviz = of_type(started, Node)
+    (handler,) = [r.event_handler for r in of_type(started, RegisterEventHandler)]
+    assert handler.matches(exited(move_group, returncode))
+    assert not handler.matches(exited(rviz, returncode))
+    (shutdown,) = handler.handle(exited(move_group, returncode), LaunchContext())
+    assert isinstance(shutdown, Shutdown)
 
 
 @pytest.mark.parametrize('returncode', [1, 2])

@@ -1,16 +1,18 @@
 # mk/system.mk - turn the braco system on and off: up down restart status logs, and the web page: web web-stop.
 #
 # `make up` is idempotent, every step is skipped when there is nothing to do:
-#   1. docker/.env          created if missing: asks once "dev or jetson" (any command does; make role asks again)
+#   1. docker/.env          created if missing: asks once "dev, jetson or rasp" (any command does; make role asks again)
 #   2. host checks          only problems are printed (make doctor shows everything)
 #   3. image                built only if missing (make image rebuilds it)
 #   4. colcon build         only when a file under ros2_ws/src changed since the last build
-#   5. start                Jetson: `real`. PC: `dev`, plus `sim` with SIM=1. The system is restarted if it was running
-#                           and step 4 rebuilt
-#   6. wait                 until the system publishes /joint_states (UP_TIMEOUT seconds; not on a plain PC `make up`)
-# The web page is separate: `make web` adds it to the running container (`real` on the Jetson, `dev` on the PC).
+#   5. start                Jetson: `real`. Pi: `mission`. PC: `dev`, plus `sim` with SIM=1. The system is restarted if
+#                           it was running and step 4 rebuilt
+#   6. wait                 until the system is ready (UP_TIMEOUT seconds; not on a plain PC `make up`): /joint_states
+#                           on the Jetson and with SIM=1, move_group's /move_action on the Pi
+# The web page is separate: `make web` adds it to the running container (`mission` on the Pi, `dev` on the PC).
 
-# Jetson: the driver and the servos. PC: Gazebo, the model and the controllers (first start loads the meshes).
+# Jetson: the driver and the servos. Pi: move_group, once the Jetson is up. PC: Gazebo, the model and the controllers
+# (first start loads the meshes).
 UP_TIMEOUT ?= 90
 XHOST      ?= 1
 PARK       ?= 1
@@ -25,7 +27,7 @@ REBUILT     := $(WS_DIR)/build/.braco-rebuilt
 
 .PHONY: up down restart status logs web web-stop _checks _image _dev_up _xhost _park _web_here
 
-##@ System (the real arm on the Jetson, the simulation on the PC)
+##@ System (the arm on the Jetson, MoveIt on the Pi, the simulation on the PC)
 
 up: _image | $(WS_DIRS) ## Turn on: Jetson the arm (real); Pi MoveIt + mission (mission); PC only dev, SIM=1 also the simulation. No web page (make web). Builds only if needed
 	@$(MAKE) -s --no-print-directory $(BUILD_STAMP)
@@ -37,7 +39,7 @@ up: _image | $(WS_DIRS) ## Turn on: Jetson the arm (real); Pi MoveIt + mission (
 	  [ "$(UP_SYSTEM)" != "$(WEB_CONTAINER)" ] || [ -z "$$had_web" ] || touch $(WEB_AGAIN); fi; \
 	rm -f $(REBUILT)
 	@$(MAKE) --no-print-directory _xhost
-	@$(if $(UP_SYSTEM),COMPOSE_PROFILES=$(ROLE) DC="$(DC)" SYSTEM=$(SYSTEM) UP_TIMEOUT=$(UP_TIMEOUT) sh -c "$$WAIT_SH",echo "dev is up: make shell   (simulation: make up SIM=1; web page: make web)")
+	@$(if $(UP_SYSTEM),COMPOSE_PROFILES=$(ROLE) ROLE=$(ROLE) DC="$(DC)" SYSTEM=$(SYSTEM) UP_TIMEOUT=$(UP_TIMEOUT) sh -c "$$WAIT_SH",echo "dev is up: make shell   (simulation: make up SIM=1; web page: make web)")
 	@if [ -f $(WEB_AGAIN) ]; then rm -f $(WEB_AGAIN); echo "the restart stopped the web page: starting it again"; $(MAKE) --no-print-directory web; fi
 
 down: _role ## Turn the system off (Jetson: parks the arm first, PARK=0 skips; the caches are kept)
@@ -128,19 +130,26 @@ _xhost:
 	  && ! xhost 2>/dev/null | grep -q '^LOCAL:'; then \
 	  xhost +local: >/dev/null && echo "xhost +local:   (containers may draw on your display; XHOST=0 skips it)"; fi
 
-# Up = the system publishes /joint_states (arm_driver on the Jetson, Gazebo's joint_state_broadcaster with SIM=1),
-# asked inside the container itself.
+# Up = Jetson: arm_driver publishes /joint_states; SIM=1: Gazebo's joint_state_broadcaster does. Pi: move_group offers
+# /move_action (mission waits for the Jetson's /joint_states first, so a Jetson that is down shows here as a timeout).
+# Asked inside the container itself.
 define WAIT_SH
-printf 'waiting for the arm (/joint_states, %s s max) ' "$$UP_TIMEOUT"
+if [ "$$ROLE" = rasp ]; then
+  what=move_group; topic=/move_action; hint='Is the Jetson up (make up there)? See: make logs'
+  ready() { $$DC exec -T $$SYSTEM ros_entrypoint.sh timeout 4 ros2 action list 2>/dev/null | grep -qx /move_action; }
+else
+  what='the arm'; topic=/joint_states; hint='See: make logs'
+  ready() { $$DC exec -T $$SYSTEM ros_entrypoint.sh timeout 4 ros2 topic echo --once /joint_states >/dev/null 2>&1; }
+fi
+printf 'waiting for %s (%s, %s s max) ' "$$what" "$$topic" "$$UP_TIMEOUT"
 end=$$(( $$(date +%s) + UP_TIMEOUT ))
 while :; do
   if [ -z "$$($$DC ps -q --status running $$SYSTEM)" ]; then
     echo; echo "$$SYSTEM stopped. Its last lines:" >&2; $$DC logs --tail=30 $$SYSTEM >&2; exit 1
   fi
-  if $$DC exec -T $$SYSTEM ros_entrypoint.sh timeout 4 ros2 topic echo --once /joint_states >/dev/null 2>&1; then
-    echo " ok"; break; fi
+  if ready; then echo " ok"; break; fi
   if [ "$$(date +%s)" -ge "$$end" ]; then
-    echo; echo "no /joint_states from $$SYSTEM in $$UP_TIMEOUT s. See: make logs" >&2; exit 1; fi
+    echo; echo "no $$topic from $$SYSTEM in $$UP_TIMEOUT s. $$hint" >&2; exit 1; fi
   printf '.'; sleep 1
 done
 echo "braco is up   (web page: make web; make status, make logs, make down)"

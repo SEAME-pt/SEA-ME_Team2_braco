@@ -103,7 +103,9 @@ The Pi's profile leaves a PC with no DDS path to the Pi. Options:
 | `zenohd` bridges both networks | Discovery across networks | A router process that must be running; every machine moves to Zenoh |
 | A switch puts the PC on the cable | Plain DDS, no routing | Extra hardware; the PC must be next to the arm |
 
-To be chosen after the check in the [Confirmation](#confirmation) section.
+**Chosen (2026-12-10): web only.** MoveIt on the real arm runs only on the Pi, in its `mission` container, so no PC
+needs DDS to the Pi; `make moveit` refuses on every machine. A PC opens the page on the Pi in a browser and runs
+MoveIt only on its own simulation.
 
 ### Safety when the cable drops
 
@@ -120,7 +122,7 @@ Not built here; input for the link-loss work.
 - ✅ One copy of each packet; the Wi-Fi carries none of the Jetson ↔ Pi traffic
 - ✅ The 100 Hz command loop and STOP stay on the Jetson, next to the serial port
 - ✅ No new process and no new RMW
-- ❌ No DDS between a PC and the Pi until the PC ↔ Pi option is chosen
+- ❌ No DDS between a PC and the Pi: no RViz on a PC for the real arm's MoveIt
 - ❌ Every container on the Pi needs `FASTDDS_DEFAULT_PROFILES_FILE`
 - ⚠️ A cable drop leaves the arm without the Pi's STOP until a link-loss guard exists
 - ⚠️ 100 Mb/s: a 100 KB message already costs about 16 ms of wire time per round trip
@@ -158,6 +160,8 @@ Measured, the compressed stream uses about 7% of the 100 Mb/s cable
 - Camera on the Pi, 2026-12-09: no frame lost, about 7.3 Mb/s, and `/joint_states` on the Pi unchanged while it
   streams ([network.md](../hardware/network.md#camera-over-the-cable))
 - Follow-up, not checked yet: a browser on a PC drives `braco_web` on the Pi over the Wi-Fi
+- Follow-up, not checked yet: `make up` on both boards in either order, `braco.service` (`make boot-on`) at boot on
+  both, and a first MoveIt goal from the Pi's `mission` on the real arm
 
 ## Links
 
