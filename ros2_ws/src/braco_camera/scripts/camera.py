@@ -140,7 +140,7 @@ class Camera(Node):
         try:
             self.calib = load_calibration(url)
         except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError) as e:
-            self.get_logger().warn(
+            self.get_logger().warning(
                 'calibration {} not loaded ({}): default intrinsics'.format(url, e))
             self.calib = None
         self.info = None
@@ -174,7 +174,7 @@ class Camera(Node):
                 cap = self._open()
                 if cap is None:
                     if not warned:
-                        self.get_logger().warn(
+                        self.get_logger().warning(
                             'no camera at {}, trying again every {:g} s'.format(
                                 self.device, self.reopen_s))
                         warned = True
@@ -187,7 +187,7 @@ class Camera(Node):
                 self.get_logger().info('camera {} open: {}x{} at {:g} fps'.format(
                     self.device, width, height, self.fps))
                 if self.calib and (self.calib['width'], self.calib['height']) != (width, height):
-                    self.get_logger().warn(
+                    self.get_logger().warning(
                         'calibration is {}x{}, image {}x{}: default intrinsics'.format(
                             self.calib['width'], self.calib['height'], width, height))
                 self.info = camera_info(width, height, self.hfov_deg, self.calib)
@@ -195,7 +195,7 @@ class Camera(Node):
             ok, frame = cap.read()
             data = to_jpeg(frame, self.quality) if ok and frame is not None else None
             if data is None:
-                self.get_logger().warn('camera {} stopped giving frames'.format(self.device))
+                self.get_logger().warning('camera {} stopped giving frames'.format(self.device))
                 cap.release()
                 cap = None
                 self._stop.wait(self.reopen_s)
