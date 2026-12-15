@@ -35,7 +35,6 @@ TEMP_HOT_C = 65
 JOINT_LIMITS = [(-166, 166), (-138, 138), (-149, 149), (-149, 149), (-153, 158), (-178, 178)]
 
 # myCobot 280 standard DH: theta offset (rad), d (mm), a (mm), alpha (rad).
-# Same table as web/static/js/arm3d.js.
 DH = [
     (0, 131.22, 0, math.pi / 2),
     (-math.pi / 2, 0, -110.4, 0),

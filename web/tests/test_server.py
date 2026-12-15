@@ -29,6 +29,7 @@ STATIC_FILES = [
     'js/util.js',
     'js/specs.js',
     'js/arm3d.js',
+    'js/arm-model.js',
     'js/activity.js',
     'js/camera.js',
     'js/views/home.js',
