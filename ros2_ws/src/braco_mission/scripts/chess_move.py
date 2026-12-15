@@ -50,15 +50,16 @@ The arm moves: on the real arm follow docs/guides/safety.md section 9, with a ha
 It shows the plan and asks before moving; --yes skips the question, --dry-run only shows it.
 
 --ghost plays the motion only, for a demonstration: over the from square, down, close the gripper,
-up, over the to square, down, open it, up, with /move_to_pose, /move_cartesian and the gripper
-directly: no /pick_and_place, so no grasp check; a move that ends outside the node's tolerance
-goes on (the real arm misses it by 6 to 10 mm). The low point is --ghost-lift-mm (default 18)
-above the piece's grasp height, GHOST_RELEASE_M more at the place; over a square the tcp is
-at least GHOST_TRAVEL_M[0] above the board (the next one where that is out of reach). The
-gripper: on the real arm (/arm/set_gripper present) it can only open or close fully; in Gazebo
-it closes to GHOST_CLOSE (0 closed .. 1 open), not fully. Both squares are checked before the
-arm moves. The lines down and up run at NEAR_VELOCITY, the trips over the squares at
-TRIP_VELOCITY (each capped by move_to_pose's max_velocity_scaling).
+up, over the to square, down, open it, up, then the idle pose (IDLE_DEG), with /move_to_pose,
+/move_cartesian and the gripper directly: no /pick_and_place, so no grasp check; a move that ends
+outside the node's tolerance goes on (the real arm misses it by 6 to 10 mm). The low point is
+--ghost-lift-mm (default 18) above the piece's grasp height, GHOST_RELEASE_M more at the place;
+over a square the tcp is at least GHOST_TRAVEL_M[0] above the board (the next one where that is out
+of reach). The gripper: on the real arm (/arm/set_gripper present) it closes fully, then eases to
+where the fingers stopped, and opens to REAL_GRIPPER_OPEN (with /arm/set_gripper_value; without it,
+fully); in Gazebo it closes to GHOST_CLOSE (0 closed .. 1 open), not fully. Both squares are
+checked before the arm moves. The lines down and up run at NEAR_VELOCITY, the trips over the
+squares at TRIP_VELOCITY (each capped by move_to_pose's max_velocity_scaling).
 """
 
 import argparse
@@ -93,6 +94,15 @@ REAL_GRIPPER_SETTLE_S = 1.5   # the real gripper still moves after /arm/set_grip
 # --ghost: wait this long after closing before going up: 1.5 s left the real gripper loose on the
 # piece (2026-12-11)
 REAL_GRIPPER_CLOSE_S = 3.0
+# --ghost, real arm with /arm/set_gripper_value: open only to REAL_GRIPPER_OPEN (0 closed .. 100
+# open), wide enough for the small pieces of the 2026-12-15 set. After a close, the gripper goes
+# back to where the fingers stopped minus REAL_GRIPPER_HOLD: a full close kept squeezing and the
+# pieces slipped out of the fingers (2026-12-15).
+REAL_GRIPPER_OPEN = 50
+REAL_GRIPPER_HOLD = 3
+# --ghost: after the last step the arm goes to the idle pose (degrees, joint1 .. joint6), the same
+# as `make idle` on the Jetson: zero with the wrist bent, clear of the board.
+IDLE_DEG = (0.0, 0.0, 0.0, 0.0, 40.0, 0.0)
 # --ghost: at the bottom the gripper waits SETTLE_MIN_S, then until no joint moved more than
 # SETTLE_RAD in SETTLE_WINDOW_S (at most SETTLE_TIMEOUT_S more). arm_driver stops the arm 300 ms
 # after the last motion command, and the arm sags a few mm then: it did so right as the gripper
@@ -454,8 +464,9 @@ def gripper_mover(node):
     """
     Return move(fraction) -> message ('' when done): the real arm's /arm/set_gripper if present.
 
-    The real gripper only opens (fraction 1) or closes fully (anything under 1); Gazebo's goes to
-    the fraction.
+    The real gripper opens (fraction 1, to REAL_GRIPPER_OPEN with /arm/set_gripper_value) or
+    closes (anything under 1), then eases to where the fingers stopped; Gazebo's goes to the
+    fraction.
     """
     import time
 
@@ -464,27 +475,48 @@ def gripper_mover(node):
     from rclpy.action import ActionClient
     from std_srvs.srv import SetBool
 
-    from braco_interfaces.srv import GetGripper
+    from braco_interfaces.srv import GetGripper, SetGripperValue
 
     real = node.create_client(SetBool, 'arm/set_gripper')
     read = node.create_client(GetGripper, 'arm/get_gripper')
+    to_value = node.create_client(SetGripperValue, 'arm/set_gripper_value')
     if real.wait_for_service(timeout_sec=2.0):
-        say('gripper: the real arm (/arm/set_gripper, open or fully closed only)')
+        valued = to_value.wait_for_service(timeout_sec=2.0)
+        say('gripper: the real arm (%s)' % ('opens to %d, eases after a close' % REAL_GRIPPER_OPEN
+                                            if valued else 'open or fully closed only'))
 
-        def move_real(fraction):
-            future = real.call_async(SetBool.Request(data=fraction < 1.0))
+        def answer(future):
             rclpy.spin_until_future_complete(node, future, timeout_sec=10.0)
             if future.result() is None:
                 return 'arm_driver did not answer'
-            if not future.result().success:
-                return future.result().message
+            return '' if future.result().success else future.result().message
+
+        def opening():
+            """Return how open the gripper is (0 .. 100), or None without a reading."""
+            if not read.service_is_ready():
+                return None
+            future = read.call_async(GetGripper.Request())
+            rclpy.spin_until_future_complete(node, future, timeout_sec=5.0)
+            value = future.result()
+            return value.value if value is not None and value.success else None
+
+        def move_real(fraction):
+            if fraction >= 1.0 and valued:
+                why = answer(to_value.call_async(SetGripperValue.Request(value=REAL_GRIPPER_OPEN)))
+            else:
+                why = answer(real.call_async(SetBool.Request(data=fraction < 1.0)))
+            if why:
+                return why
             time.sleep(REAL_GRIPPER_SETTLE_S if fraction >= 1.0 else REAL_GRIPPER_CLOSE_S)
-            if read.service_is_ready():   # how far it closed, to see it on the piece
-                future = read.call_async(GetGripper.Request())
-                rclpy.spin_until_future_complete(node, future, timeout_sec=5.0)
-                value = future.result()
-                if value is not None and value.success:
-                    say('    gripper at %d (0 closed .. 100 open)' % value.value)
+            value = opening()   # how far it closed, to see it on the piece
+            if value is not None:
+                say('    gripper at %d (0 closed .. 100 open)' % value)
+            if fraction < 1.0 and valued and value is not None:
+                eased = max(value - REAL_GRIPPER_HOLD, 0)
+                why = answer(to_value.call_async(SetGripperValue.Request(value=eased)))
+                if why:
+                    return why
+                say('    gripper eased to %d' % eased)
             return ''
         return move_real
 
@@ -585,6 +617,31 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                 say('   %s: %s: again' % (label, result.message))
                 time.sleep(0.5)
 
+        def to_idle():
+            """Go to IDLE_DEG: its tcp pose from /compute_fk, then /move_to_pose."""
+            from moveit_msgs.srv import GetPositionFK
+            fk = node.create_client(GetPositionFK, 'compute_fk')
+            if not fk.wait_for_service(timeout_sec=5.0):
+                return 'no /compute_fk'
+            request = GetPositionFK.Request()
+            request.header.frame_id = board['frame']
+            request.fk_link_names = ['tcp']
+            request.robot_state.joint_state.name = ['joint%d' % i for i in range(1, 7)]
+            request.robot_state.joint_state.position = [math.radians(d) for d in IDLE_DEG]
+            future = fk.call_async(request)
+            rclpy.spin_until_future_complete(node, future, timeout_sec=5.0)
+            answer = future.result()
+            if answer is None or not answer.pose_stamped:
+                return 'no tcp pose from /compute_fk'
+            say('idle pose ...')
+            goal = MoveToPose.Goal()
+            goal.target = answer.pose_stamped[0]
+            goal.velocity_scaling = TRIP_VELOCITY
+            result = call(node, to_pose, goal, 'idle')
+            if result is None:
+                return 'goal refused'
+            return '' if moved(result, 'idle') else result.message
+
         def ends(xyz, name, top_z):
             x, y, z = xyz
             low = [x, y, z + lift_m + (GHOST_RELEASE_M if name == 'place' else 0.0)]
@@ -666,6 +723,10 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                     say('   %s: %s' % (name, why))
                     return 1
             say('   done')
+        why = to_idle()
+        if why:
+            say('idle pose: %s' % why)
+            return 1
         return 0
     finally:
         node.destroy_node()

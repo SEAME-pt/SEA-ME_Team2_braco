@@ -61,10 +61,11 @@ approach_height_m: 0.06
 # The tcp this far above the board at the grasp and at the release, per piece type. The set in
 # use since 2026-12-15, whole heights (ruler): pawn 17.5 mm, knight 20, bishop 21, rook 15,
 # queen 22, king 27. Every piece is taken at the same height, low enough for the rook, the
-# shortest. --ghost goes GHOST_LIFT_M (18 mm) higher: the corners were read without the 16.3 mm
-# camera plate the model has, so the real tip ends about 2 mm above this.
+# shortest, but the pawn: 4 mm lower, the fingers stayed too high on it (2026-12-15). --ghost goes
+# GHOST_LIFT_M (18 mm) higher: the corners were read without the 16.3 mm camera plate the model
+# has, so the real tip ends about 2 mm above this.
 pieces:
-  p: {grasp_height_m: 0.008}
+  p: {grasp_height_m: 0.004}
   n: {grasp_height_m: 0.008}
   b: {grasp_height_m: 0.008}
   r: {grasp_height_m: 0.008}
