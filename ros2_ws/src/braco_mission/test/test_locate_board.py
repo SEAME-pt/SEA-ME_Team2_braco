@@ -126,3 +126,34 @@ def test_without_ghost_lift_m_the_lift_is_the_default():
     with open(BOARD) as f:
         board = chess_move.parse_board(yaml.safe_load(f))
     assert chess_move.ghost_lift(board) == chess_move.GHOST_LIFT_M
+
+
+# tcp -> camera_optical_frame of the model (tf2_echo, 2026-12-15): same axes, 42 mm along x,
+# 118 mm back from the tip
+TCP_FROM_CAMERA = np.array([[1.0, 0.0, 0.0, 0.042], [0.0, 1.0, 0.0, 0.0],
+                            [0.0, 0.0, 1.0, -0.118], [0.0, 0.0, 0.0, 1.0]])
+
+
+@pytest.mark.parametrize('height, column, sign', locate_board.VIEWS)
+def test_the_view_puts_the_board_centre_where_asked(height, column, sign):
+    centre = [0.19, 0.02, -0.048]
+    tcp = locate_board.view_pose(centre, TCP_FROM_CAMERA, height, column, sign)
+    camera = tcp @ TCP_FROM_CAMERA
+    assert np.allclose(camera[:3, 2], [0.0, 0.0, -1.0])           # looking down
+    assert np.allclose(camera[:3, 0], [0.0, sign, 0.0])           # image x along the files
+    seen = np.linalg.inv(camera) @ np.array([*centre, 1.0])
+    assert seen[2] == pytest.approx(height)
+    assert 326.5 + 497.6 * seen[0] / seen[2] == pytest.approx(column)
+    assert seen[1] == pytest.approx(0.0, abs=1e-9)                # the image's middle row
+
+
+def test_quaternion_of_a_rotation():
+    for axis, angle in (((0, 0, 1), 0.3), ((1, 1, 0), np.pi), ((1, -2, 0.5), 2.0)):
+        rvec = np.array(axis, float) / np.linalg.norm(axis) * angle
+        rot, _ = cv2.Rodrigues(rvec)
+        x, y, z, w = locate_board.quaternion(rot)
+        back = np.array([
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+        assert np.allclose(back, rot, atol=1e-9)
