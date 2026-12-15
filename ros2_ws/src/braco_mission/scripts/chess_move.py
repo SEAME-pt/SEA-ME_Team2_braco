@@ -258,10 +258,11 @@ def plan(board, move):
         steps.append({
             'what': 'take the %s on %s off the board' % (PIECE_NAMES[taken], move['to']),
             'pick': grasp_point(board, move['to'], taken),
-            'place': list(board['discard']),
+            # Put down at the height it was taken at, over the table.
+            'place': [*board['discard'][:2], board['discard'][2] + board['pieces'][taken]],
             'board_z': {'pick': square_centre(board, move['to'])[2],
                         'place': board['discard'][2]},
-            'drop': True,   # --ghost lets it fall from over the discard spot
+            'discard': True,   # --ghost lets go where it took the piece, not GHOST_RELEASE_M up
         })
     steps.append({
         'what': '%s %s -> %s' % (PIECE_NAMES[move['piece']], move['from'], move['to']),
@@ -270,7 +271,7 @@ def plan(board, move):
                                         place_offset(board, move['to']))],
         'board_z': {'pick': square_centre(board, move['from'])[2],
                     'place': square_centre(board, move['to'])[2]},
-        'drop': False,
+        'discard': False,
     })
     return steps
 
@@ -648,19 +649,23 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                 return 'goal refused'
             return '' if moved(result, 'idle') else result.message
 
-        def ends(xyz, name, top_z):
+        def ends(xyz, name, top_z, discard=False):
             x, y, z = xyz
-            low = [x, y, z + lift_m + (GHOST_RELEASE_M if name == 'place' else 0.0)]
+            release = GHOST_RELEASE_M if name == 'place' and not discard else 0.0
+            low = [x, y, z + lift_m + release]
             return low, [x, y, max(low[2] + approach_height_m, top_z)]
 
-        def first_tilt(xyz, name, board_z):
+        def first_tilt(xyz, name, board_z, discard=False):
             """Return (tilt, top z): the first of GHOST_TRAVEL_M x TILTS_DEG that plans."""
             for travel in GHOST_TRAVEL_M:
-                low, top = ends(xyz, name, board_z + travel)
+                low, top = ends(xyz, name, board_z + travel, discard)
                 for d in TILTS_DEG:
                     if line_ok(low, top, tilted(board['orientation'], xyz[0], xyz[1], d)):
                         return d, board_z + travel
             return None
+
+        def at_discard(step, name):
+            return name == 'place' and step.get('discard', False)
 
         is_open = [False]   # the gripper, as last set here: a pick after a place skips opening
 
@@ -671,15 +676,15 @@ def run_ghost(board, steps, approach_height_m, lift_m):
             is_open[0] = fraction >= 1.0 and not why
             return why
 
-        def visit(name, xyz, first, drop=False):
+        def visit(name, xyz, first, discard=False):
             """
             Over the square, down, the gripper, up; '' when done, else why it stopped.
 
-            drop: let the piece fall from over the square, without the line down.
+            discard: the place at the discard spot, let go at the grasp height.
             """
             x, y, z = xyz
             first, top_z = first
-            low, top = ends(xyz, name, top_z)
+            low, top = ends(xyz, name, top_z, discard)
             for deg in [first] + [d for d in TILTS_DEG if d != first]:
                 q = tilted(board['orientation'], x, y, deg)
                 if deg != first and not line_ok(low, top, q):   # first: checked already
@@ -701,9 +706,6 @@ def run_ghost(board, steps, approach_height_m, lift_m):
                 # The real arm ends a fast trip still catching up (10 mm off, 2026-12-15): a line
                 # down started then left the wrist 18 deg behind, and the controller aborted it.
                 settled()
-                if drop:
-                    why = grip(1.0)
-                    return 'drop: ' + why if why else ''
                 if name == 'pick':
                     why = grip(1.0)
                     if why:
@@ -732,7 +734,8 @@ def run_ghost(board, steps, approach_height_m, lift_m):
         firsts = {}
         for i, step in enumerate(steps, 1):
             for name in ('pick', 'place'):
-                firsts[i, name] = first_tilt(step[name], name, step['board_z'][name])
+                firsts[i, name] = first_tilt(step[name], name, step['board_z'][name],
+                                             at_discard(step, name))
                 if firsts[i, name] is None:
                     say('%d. %s: the %s: no tilt of %s reaches it, nothing moved'
                         % (i, step['what'], name, list(TILTS_DEG)))
@@ -740,8 +743,7 @@ def run_ghost(board, steps, approach_height_m, lift_m):
         for i, step in enumerate(steps, 1):
             say('%d. %s (ghost) ...' % (i, step['what']))
             for name in ('pick', 'place'):
-                why = visit(name, step[name], firsts[i, name],
-                            drop=name == 'place' and step.get('drop', False))
+                why = visit(name, step[name], firsts[i, name], at_discard(step, name))
                 if why:
                     say('   %s: %s' % (name, why))
                     return 1

@@ -72,8 +72,9 @@ pieces:
   q: {grasp_height_m: 0.008}
   k: {grasp_height_m: 0.008}
 
-# Where a captured piece goes, beside the board, as the tcp over the table (x, y, z in `frame`).
-# null: a capture is refused. Off the board beside file h, about ranks 4-5, 4 cm past its edge;
-# z about 18 mm above the board, so the piece drops from about 4 cm with --ghost and may fall over
-# (it does not need to stand) (2026-12-15).
-discard: [0.19, 0.18, -0.03]
+# Where a captured piece goes, beside the board (x, y, z in `frame`): z as a square's, the
+# piece's grasp height is added, so it is let go at the height it was taken at. null: a capture
+# is refused. Off the board beside file h, about ranks 4-5, 4 cm past its edge; z the board's on
+# that side, so the piece falls the board's thickness to the table (it need not stand)
+# (2026-12-15).
+discard: [0.19, 0.18, -0.048]
