@@ -53,13 +53,14 @@ It shows the plan and asks before moving; --yes skips the question, --dry-run on
 up, over the to square, down, open it, up, then the idle pose (IDLE_DEG), with /move_to_pose,
 /move_cartesian and the gripper directly: no /pick_and_place, so no grasp check; a move that ends
 outside the node's tolerance goes on (the real arm misses it by 6 to 10 mm). The low point is
---ghost-lift-mm (default 18) above the piece's grasp height, GHOST_RELEASE_M more at the place;
-over a square the tcp is at least GHOST_TRAVEL_M[0] above the board (the next one where that is out
-of reach). The gripper: on the real arm (/arm/set_gripper present) it closes fully, then eases to
-where the fingers stopped, and opens to REAL_GRIPPER_OPEN (with /arm/set_gripper_value; without it,
-fully); in Gazebo it closes to GHOST_CLOSE (0 closed .. 1 open), not fully. Both squares are
-checked before the arm moves. The lines down run at DOWN_VELOCITY, up at UP_VELOCITY, the trips
-over the squares at TRIP_VELOCITY (each capped by move_to_pose's max_velocity_scaling).
+--ghost-lift-mm (default: chessboard.yaml's ghost_lift_m, else 18) above the piece's grasp height,
+GHOST_RELEASE_M more at the place; over a square the tcp is at least GHOST_TRAVEL_M[0] above the
+board (the next one where that is out of reach). The gripper: on the real arm (/arm/set_gripper
+present) it closes fully, then eases to where the fingers stopped, and opens to REAL_GRIPPER_OPEN
+(with /arm/set_gripper_value; without it, fully); in Gazebo it closes to GHOST_CLOSE (0 closed .. 1
+open), not fully. Both squares are checked before the arm moves. The lines down run at
+DOWN_VELOCITY, up at UP_VELOCITY, the trips over the squares at TRIP_VELOCITY (each capped by
+move_to_pose's max_velocity_scaling).
 """
 
 import argparse
@@ -200,6 +201,7 @@ def parse_board(data):
     offset = data.get('offset_m')
     place_offset = data.get('place_offset_m')
     place_fix = data.get('place_fix_m') or {}
+    lift = data.get('ghost_lift_m')
     if not isinstance(place_fix, dict):
         raise ValueError('place_fix_m: needs square: [x, y, z]')
     for square in place_fix:
@@ -216,6 +218,7 @@ def parse_board(data):
         'place_offset': [0.0, 0.0, 0.0] if place_offset is None
         else _point(place_offset, 'place_offset_m'),
         'place_fix': {str(k): _point(v, 'place_fix_m.%s' % k) for k, v in place_fix.items()},
+        'ghost_lift_m': None if lift is None else _positive(lift, 'ghost_lift_m'),
     }
 
 
@@ -800,7 +803,7 @@ def serve(board_path):
                 for i, step in enumerate(steps, 1):
                     out(format_step(i, step, board['frame']))
                 if goal.ghost:
-                    lift_m = goal.ghost_lift_m if goal.ghost_lift_m > 0.0 else GHOST_LIFT_M
+                    lift_m = goal.ghost_lift_m if goal.ghost_lift_m > 0.0 else ghost_lift(board)
                     code = run_ghost(board, steps, board['approach_height_m'], lift_m)
                 else:
                     code = run(board, steps, board['approach_height_m'])
@@ -832,6 +835,11 @@ def serve(board_path):
     return 0
 
 
+def ghost_lift(board):
+    """Return the --ghost low point's height over the grasp: the file's ghost_lift_m, or 18 mm."""
+    return GHOST_LIFT_M if board.get('ghost_lift_m') is None else board['ghost_lift_m']
+
+
 def default_board():
     """Return the path of the installed config/chessboard.yaml."""
     from ament_index_python.packages import get_package_share_directory
@@ -852,9 +860,9 @@ def main():
     parser.add_argument('--yes', action='store_true', help='do not ask before moving the arm')
     parser.add_argument('--ghost', action='store_true',
                         help='the motion and the gripper only, no grasp check (demonstration)')
-    parser.add_argument('--ghost-lift-mm', type=float, default=GHOST_LIFT_M * 1000,
-                        help='--ghost: low point this far above the grasp height (default %g)'
-                        % (GHOST_LIFT_M * 1000))
+    parser.add_argument('--ghost-lift-mm', type=float, default=None,
+                        help='--ghost: low point this far above the grasp height (default: '
+                        "the file's ghost_lift_m, else %g)" % (GHOST_LIFT_M * 1000))
     parser.add_argument('--serve', action='store_true',
                         help='no move: serve the /chess_move action (braco_interfaces/ChessMove)')
     args = parser.parse_args(remove_ros_args(sys.argv)[1:])
@@ -876,7 +884,8 @@ def main():
         print('nothing moved')
         return 1
     if args.ghost:
-        return run_ghost(board, steps, board['approach_height_m'], args.ghost_lift_mm / 1000)
+        lift_m = ghost_lift(board) if args.ghost_lift_mm is None else args.ghost_lift_mm / 1000
+        return run_ghost(board, steps, board['approach_height_m'], lift_m)
     return run(board, steps, board['approach_height_m'])
 
 
