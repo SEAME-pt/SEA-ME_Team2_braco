@@ -25,9 +25,14 @@ Checked on 2026-12-14 with `cat /proc/device-tree/model`, `free -m`, `df -h /` a
 
 ## Mounting
 
-The board sits in a 3D-printed case made to fit the Raspberry Pi 5. That case replaced the old support case.
+The arm stands on a 3D-printed case made to fit the Raspberry Pi 5, in place of the old support case: the case sits on
+the bench and the arm's base is screwed onto its top through four brass threaded inserts, one in each corner. The board
+is screwed onto four standoffs inside the case, with its Ethernet and USB ports facing the back, under the Jetson's
+ports. The sides have vents (cooling: see [Cooling](#cooling)).
 
-Photos: not added yet.
+Front and back of the arm on the case:<br><img src="https://drive.google.com/thumbnail?id=1G-X099nN1Oq2lXkMRXltdtGQjhtT-Q3f&sz=w1000" width="260"> <img src="https://drive.google.com/thumbnail?id=1o9KxoMFtOA1c4WglBtsCMyTvzYp_CzG6&sz=w1000" width="260"></br>
+
+The case, empty, closed, and with the board inside:<br><img src="https://drive.google.com/thumbnail?id=1e6xdjKWoKIw2oVrkuIBjsCmF6-gGEhv5&sz=w1000" width="260"> <img src="https://drive.google.com/thumbnail?id=1XAC9Z3f_CP1bbovk8Imfm7eqS-TMGhbo&sz=w1000" width="260"> <img src="https://drive.google.com/thumbnail?id=1qrxvUi-cSsQDQOPesRFTgH8y6AXAxlOr&sz=w1000" width="260"></br>
 
 ## Power
 
@@ -60,10 +65,13 @@ The board's rails do not include the input current, so the total current it draw
 
 ## Cooling
 
-No fan and no heatsink are fitted: the board shows no fan device (`pwmfan`) and no cooling device.
+No fan and no heatsink: the board cools only through the case's vents, and shows no fan device (`pwmfan`) and no
+cooling device. A small fan on one side of the case, not plugged into the board's fan header, was tried and removed
+because it made little difference; the photos in [Mounting](#mounting) still show it.
 
 Measured on 2026-12-14, 5 A supply, no container running, arm not moving: the 4 cores at 100 % for 60 s (one busy
-shell loop per core), temperature, clock and flags read every 5 s.
+shell loop per core), temperature, clock and flags read every 5 s. Whether the side fan was still fitted then was not
+recorded.
 
 | Time | SoC temperature | CPU clock | Flags now |
 |---|---|---|---|
@@ -72,19 +80,21 @@ shell loop per core), temperature, clock and flags read every 5 s.
 | 35 s | 81.8 °C | 2.31 GHz | soft temperature limit |
 | 55 s | 84.5 °C | 2.15 GHz | throttled, soft temperature limit |
 
-Without a fan the board passes the 80 °C soft limit after about 30 s of full load and lowers its clock. `move_group`
-plans on one core for at most its 5 s planning time ([resources.md](../architecture/resources.md)), so one plan stays
-far from it; many plans in a row, or a planning run at the same time as a build, can reach it. The Raspberry Pi 5
-Active Cooler fits the board's fan header and is the usual fix.
+The board passes the 80 °C soft limit after about 30 s of full load and lowers its clock. `move_group` plans on one core
+for at most its 5 s planning time ([resources.md](../architecture/resources.md)), so one plan stays far from it; many
+plans in a row, or a planning run at the same time as a build, can reach it. The Raspberry Pi 5 Active Cooler (a
+heatsink with a fan on the board's header, run by the board's temperature) is the usual fix.
 
 ## Cabling
 
 | Cable | From → to | Notes |
 |---|---|---|
-| Ethernet | Raspberry Pi `eth0` → Jetson `eth0` | 100 Mb/s; addresses and checks in [network.md](network.md#cable-link) |
-| Power | Supply → Raspberry Pi USB-C | See [Power](#power) |
+| Ethernet | Raspberry Pi `eth0` → Jetson `eth0` | Short patch cable, 100 Mb/s; addresses and checks in [network.md](network.md#cable-link) |
+| Power | Supply → Raspberry Pi USB-C | Enters the case through a slot in its back; see [Power](#power) |
 
 Nothing else is wired: the arm's serial port, the camera and the joystick are on the Jetson.
+
+The cable plugged in, the cable alone and the supply:<br><img src="https://drive.google.com/thumbnail?id=1sFWm8D9HplIGGfpur-qpKaaeSKBDob0V&sz=w1000" width="260"> <img src="https://drive.google.com/thumbnail?id=1iPngV5OdGdkqRFszlOokZy9o-ZeRUQ8L&sz=w1000" width="260"> <img src="https://drive.google.com/thumbnail?id=1n-PETbVyNDH-7SrWP3-9cIV1ybp8VH-3&sz=w1000" width="260"></br>
 
 ## Check
 
@@ -100,6 +110,5 @@ vcgencmd measure_temp           # under 80 C, or the clock is lowered
 
 ## Known gaps
 
-- Photos of the case, the mounting and the cables: not added yet.
-- No cooling: the board throttles after about 30 s of full load (see [Cooling](#cooling)); no cooler planned yet.
+- The board throttles after about 30 s of full load (see [Cooling](#cooling)); no heatsink or Active Cooler planned yet.
 - Total input current under planning load: not measured yet (needs a USB-C power meter).
