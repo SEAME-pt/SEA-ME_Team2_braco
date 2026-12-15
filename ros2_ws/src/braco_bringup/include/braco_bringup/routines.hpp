@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The routines of the zero and park programs, in the arm_moves library so the tests can run them
-// against a fake arm_driver. Both return true on success; the programs turn that into an exit code.
+// The routines of the zero, idle and park programs, in the arm_moves library so the tests can run
+// them against a fake arm_driver. Each returns true on success; the programs turn that into an
+// exit code.
 
 #ifndef BRACO_BRINGUP__ROUTINES_HPP_
 #define BRACO_BRINGUP__ROUTINES_HPP_
@@ -23,8 +24,11 @@
 namespace braco_bringup
 {
 
-// Boot routine: leave rest mode, lock the joints and send the arm to mycobot::ZERO_ANGLES.
+// Leave rest mode, lock the joints and send the arm to mycobot::ZERO_ANGLES.
 bool zero(ArmMoves & arm);
+
+// Boot routine: as zero, to mycobot::IDLE_ANGLES (zero with the wrist bent 40 deg).
+bool idle(ArmMoves & arm);
 
 // Shutdown routine: fold the arm into mycobot::PARK_ANGLES, release all joints, enter rest mode.
 bool park(ArmMoves & arm);

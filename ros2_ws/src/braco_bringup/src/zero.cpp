@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// zero - boot routine: send the arm to the zero pose (all joints at 0 degrees).
+// zero - send the arm to the zero pose (all joints at 0 degrees). The boot routine is idle.
 //
 // ROS 2 version of mycobot_cpp/srcs/zero.cpp: goes through arm_driver instead of opening the
 // serial port. Same pose (mycobot::ZERO_ANGLES) and speed. Run by hand with `make zero`.

@@ -1,13 +1,16 @@
-# mk/arm.mk - the real arm, through the running `real` container (Jetson): zero park rest resume temps bench fault.
+# mk/arm.mk - the real arm, through the running `real` container (Jetson): idle zero park rest resume temps bench fault.
 #
 # These run inside the system container (ROS sourced, workspace mounted), so nothing has to be stopped and the
 # serial port keeps its single owner, arm_driver.
 
-.PHONY: zero park rest resume temps bench fault _system_up
+.PHONY: idle zero park rest resume temps bench fault _system_up
 
 ##@ Arm (Jetson, with the system up)
 
-zero: _jetson _system_up ## Leave rest mode and move the arm to the zero pose
+idle: _jetson _system_up ## Start: leave rest mode and move the arm to the idle pose (zero, joint 5 at 40 deg)
+	$(SYS_EXEC) ros2 run braco_bringup idle
+
+zero: _jetson _system_up ## Leave rest mode and move the arm to the zero pose (all joints at 0)
 	$(SYS_EXEC) ros2 run braco_bringup zero
 
 park: _jetson _system_up ## Fold the arm, release the joints and enter rest mode (temperatures keep being read)
@@ -16,7 +19,7 @@ park: _jetson _system_up ## Fold the arm, release the joints and enter rest mode
 rest: _jetson _system_up ## Rest mode on: motion refused, temperatures keep being published
 	$(SYS_EXEC) ros2 service call /arm/set_read_only std_srvs/srv/SetBool "{data: true}"
 
-resume: _jetson _system_up ## Release a STOP (3 s after it) and leave rest mode; nothing moves (joints stay free until zero or power_on)
+resume: _jetson _system_up ## Release a STOP (3 s after it) and leave rest mode; nothing moves (joints stay free until idle or power_on)
 	@out=$$($(SYS_EXEC) ros2 service call /arm/release_stop std_srvs/srv/Trigger); echo "$$out"; \
 	  case "$$out" in *success=True*) ;; *) echo "resume: STOP still latched, rest mode left on" >&2; exit 1 ;; esac
 	$(SYS_EXEC) ros2 service call /arm/set_read_only std_srvs/srv/SetBool "{data: false}"

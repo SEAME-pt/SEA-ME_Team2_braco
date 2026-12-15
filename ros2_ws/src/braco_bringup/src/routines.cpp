@@ -29,22 +29,31 @@ namespace
 constexpr auto ZERO_DRIVER_TIMEOUT = 60s;   // at boot arm_driver may still be starting
 constexpr auto PARK_DRIVER_TIMEOUT = 10s;
 
-}  // namespace
-
-bool zero(ArmMoves & arm)
+// Leave rest mode, lock the joints, move to `pose`; `name` for the log.
+bool start_at(ArmMoves & arm, const mycobot::Angles & pose, const char * name)
 {
   if (!arm.waitForDriver(ZERO_DRIVER_TIMEOUT) || !arm.takeControl()) {return false;}
   // Leave rest mode (set by park), otherwise power_on and the move are refused.
   arm.setRest(false);
   arm.powerOn();   // the joints may still be free from the last park
-  if (arm.moveTo(
-      mycobot::ZERO_ANGLES, mycobot::MOVE_SPEED, mycobot::POSE_TOLERANCE_DEG, arm.timeouts().move))
-  {
-    RCLCPP_INFO(arm.get_logger(), "At zero");
+  if (arm.moveTo(pose, mycobot::MOVE_SPEED, mycobot::POSE_TOLERANCE_DEG, arm.timeouts().move)) {
+    RCLCPP_INFO(arm.get_logger(), "At %s", name);
     return true;
   }
-  RCLCPP_ERROR(arm.get_logger(), "Zero position not reached - arm stopped");
+  RCLCPP_ERROR(arm.get_logger(), "%s position not reached - arm stopped", name);
   return false;
+}
+
+}  // namespace
+
+bool zero(ArmMoves & arm)
+{
+  return start_at(arm, mycobot::ZERO_ANGLES, "zero");
+}
+
+bool idle(ArmMoves & arm)
+{
+  return start_at(arm, mycobot::IDLE_ANGLES, "idle");
 }
 
 bool park(ArmMoves & arm)

@@ -19,14 +19,14 @@ install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
 # Container entrypoint (launch + web page)
 install(PROGRAMS scripts/arm_routine.sh DESTINATION lib/${PROJECT_NAME})
 
-# zero and park are run by hand (make zero / make park): C++ clients of arm_driver
+# zero, idle and park are run by hand (make zero / idle / park): C++ clients of arm_driver
 add_library(arm_moves STATIC src/arm_moves.cpp src/routines.cpp)
 target_include_directories(arm_moves PUBLIC include)
 target_link_libraries(arm_moves PUBLIC
   mycobot_cpp::mycobot_cpp rclcpp::rclcpp
   ${sensor_msgs_TARGETS} ${std_msgs_TARGETS} ${std_srvs_TARGETS} ${braco_interfaces_TARGETS})
 
-foreach(program zero park)
+foreach(program zero idle park)
   add_executable(${program} src/${program}.cpp)
   target_link_libraries(${program} arm_moves)
   install(TARGETS ${program} DESTINATION lib/${PROJECT_NAME})
