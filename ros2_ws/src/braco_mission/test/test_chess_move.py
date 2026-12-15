@@ -236,7 +236,8 @@ def test_no_plannable_tilt_gives_none():
 def test_straight_down_first_and_small_tilts_only():
     # 20-30 deg knocked the pieces on the next squares over
     assert chess_move.TILTS_DEG[0] == 0
-    assert max(abs(d) for d in chess_move.TILTS_DEG) <= 12
+    assert max(abs(d) for d in chess_move.TILTS_DEG) <= 18
+    assert [abs(d) for d in chess_move.TILTS_DEG] == sorted(abs(d) for d in chess_move.TILTS_DEG)
 
 
 def test_no_offset_by_default():

@@ -40,12 +40,11 @@ the piece's grasp height above the board. Needs the move_to_pose node running
 
 The gripper goes straight down where it can, and it cannot over the whole board: near the base
 (ranks 7-8) the wrist folds onto link2, and rank 1 is out of reach. There it tilts a little
-(TILTS_DEG, at most 12 deg); a square with no line down at any of them is refused before anything
-moves. d8, c7 and d7 need more. Each end takes
-the first tilt of TILTS_DEG (about the board's tangent) whose line down MoveIt plans in full:
-/compute_ik at the approach height from up to LINE_SEEDS seeds, then /compute_cartesian_path
-down to the grasp, collisions on; planning only, nothing moves. With more tilts: + is the tip
-towards the base (wrist out), - away from it.
+(TILTS_DEG, at most 18 deg); a square with no line down at any of them is refused before anything
+moves. Each end takes the first tilt of TILTS_DEG (about the board's tangent) whose line down
+MoveIt plans in full: /compute_ik at the approach height from up to LINE_SEEDS seeds, then
+/compute_cartesian_path down to the grasp, collisions on; planning only, nothing moves. With
+more tilts: + is the tip towards the base (wrist out), - away from it.
 
 The arm moves: on the real arm follow docs/guides/safety.md section 9, with a hand near the power.
 It shows the plan and asks before moving; --yes skips the question, --dry-run only shows it.
@@ -73,11 +72,12 @@ PIECES = 'pnbrqk'
 PIECE_NAMES = {'p': 'pawn', 'n': 'knight', 'b': 'bishop', 'r': 'rook', 'q': 'queen', 'k': 'king'}
 CORNERS = ('a1', 'h1', 'a8', 'h8')
 MOVE_RE = re.compile(r'^([pnbrqk])?([a-h][1-8])(x)?([a-h][1-8])$')
-# Tilts tried for each pick and place, in order: straight down first, then at most 12 deg, only
+# Tilts tried for each pick and place, in order: straight down first, then at most 18 deg, only
 # where straight down does not plan. 20-30 deg knocked the pieces on the next squares over; rank 1
 # needs about 6 deg (the real arm, put on a1 by hand, stood 5.7 deg off vertical) and h1 12
-# (2026-12-11).
-TILTS_DEG = (0, 3, -3, 6, -6, 9, -9, 12, -12)
+# (2026-12-11). 15 and 18 for rank 8 at the grasp height of the 2026-12-15 set (8 mm): c8 and e8
+# plan at 15, d8 at 18, none at 12 or less.
+TILTS_DEG = (0, 3, -3, 6, -6, 9, -9, 12, -12, 15, -15, 18, -18)
 GHOST_LIFT_M = 0.018   # --ghost: the low point this far above the grasp height
 # --ghost: over a square the tcp is at least this far above the board (4.5 in), so a piece in the
 # fingers clears the others on the way (2026-12-15: the trips at approach_height_m were too low).
