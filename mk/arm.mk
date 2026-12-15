@@ -7,7 +7,7 @@
 
 ##@ Arm (Jetson, with the system up)
 
-idle: _jetson _system_up ## Start: leave rest mode and move the arm to the idle pose (zero, joint 5 at 40 deg)
+idle: _jetson _system_up ## Start: leave rest mode and move the arm to the idle pose (zero, joint 4 at 40 deg)
 	$(SYS_EXEC) ros2 run braco_bringup idle
 
 zero: _jetson _system_up ## Leave rest mode and move the arm to the zero pose (all joints at 0)

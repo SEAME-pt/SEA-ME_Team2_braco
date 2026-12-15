@@ -49,8 +49,8 @@ constexpr JointLimits JOINT_LIMITS = {{
 // Fixed poses, shared by zero, idle, park and the ROS 2 nodes of braco_bringup.
 // Park folds the arm (wrist 160 mm above the table); J3 -148 is just inside its limit.
 constexpr Angles ZERO_ANGLES = {0, 0, 0, 0, 0, 0};
-// Idle: zero with the wrist (J5) bent 40 deg, where the arm waits between tasks (make idle).
-constexpr Angles IDLE_ANGLES = {0, 0, 0, 0, 40, 0};
+// Idle: zero with J4 bent 40 deg, where the arm waits between tasks (make idle).
+constexpr Angles IDLE_ANGLES = {0, 0, 0, 40, 0, 0};
 constexpr Angles PARK_ANGLES = {0, 131, -148, 146, 4.5, 0};
 
 // Speed (1..100) and arrival tolerance used by every zero / idle / park move, stand-alone and ROS 2.

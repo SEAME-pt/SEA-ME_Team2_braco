@@ -25,7 +25,7 @@
 |---|---|---|
 | `make park` | Folds the arm, turns the motors off, enters rest | **Yes** |
 | `make temps` | Shows the temperature of the six motors | No |
-| `make idle` | Leaves rest, turns the motors on, moves the arm to the idle pose (zero, joint 5 at 40°) | **Yes** |
+| `make idle` | Leaves rest, turns the motors on, moves the arm to the idle pose (zero, joint 4 at 40°) | **Yes** |
 | `make resume` | Releases a STOP (from 3 s after it) and leaves rest, but the motors stay off: the arm is loose | No |
 
 ## 4. Steps

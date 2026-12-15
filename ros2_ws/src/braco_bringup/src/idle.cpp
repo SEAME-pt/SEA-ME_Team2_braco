@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// idle - boot routine: send the arm to the idle pose (zero with joint 5 at 40 degrees).
+// idle - boot routine: send the arm to the idle pose (zero with joint 4 at 40 degrees).
 //
 // As zero, through arm_driver, to mycobot::IDLE_ANGLES. Run by hand with `make idle`.
 

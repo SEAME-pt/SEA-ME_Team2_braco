@@ -119,7 +119,7 @@ commands. **The gripper moves.**
 | Name | Value | Used by |
 |---|---|---|
 | `ZERO_ANGLES` | `0, 0, 0, 0, 0, 0` | `make zero` |
-| `IDLE_ANGLES` | `0, 0, 0, 0, 40, 0` (zero, the wrist bent) | `make idle`, the start |
+| `IDLE_ANGLES` | `0, 0, 0, 40, 0, 0` (zero, joint 4 bent) | `make idle`, the start |
 | `PARK_ANGLES` | `0, 131, -148, 146, 4.5, 0` (folded, wrist 160 mm above the table) | `make park` |
 | `MOVE_SPEED` | `30` | every zero / idle / park move |
 | `POSE_TOLERANCE_DEG` | `2.0` | when a pose counts as reached |

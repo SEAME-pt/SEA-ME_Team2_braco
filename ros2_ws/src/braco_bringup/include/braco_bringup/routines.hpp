@@ -27,7 +27,7 @@ namespace braco_bringup
 // Leave rest mode, lock the joints and send the arm to mycobot::ZERO_ANGLES.
 bool zero(ArmMoves & arm);
 
-// Boot routine: as zero, to mycobot::IDLE_ANGLES (zero with the wrist bent 40 deg).
+// Boot routine: as zero, to mycobot::IDLE_ANGLES (zero with joint 4 bent 40 deg).
 bool idle(ArmMoves & arm);
 
 // Shutdown routine: fold the arm into mycobot::PARK_ANGLES, release all joints, enter rest mode.
