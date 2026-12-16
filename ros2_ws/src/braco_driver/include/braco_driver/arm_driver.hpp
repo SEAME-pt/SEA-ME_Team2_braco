@@ -103,6 +103,7 @@
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "std_msgs/msg/bool.hpp"
 #include "std_msgs/msg/color_rgba.hpp"
+#include "std_msgs/msg/empty.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "std_srvs/srv/set_bool.hpp"
 #include "std_srvs/srv/trigger.hpp"
@@ -196,6 +197,9 @@ private:
   void publishTemps();
   void publishVoltages();
   void checkWatchdog();
+  // The arm moves for web or mission (they run on the Pi) and no arm/heartbeat came for
+  // heartbeat_timeout_ms: the link to the Pi is taken as lost and a STOP latches
+  void checkHeartbeat();
   // No valid angles for feedback_timeout_s: the serial link is taken as lost and a STOP latches.
   // Runs on every pass of the serial loop, also after a serial error
   void checkFeedback();
@@ -227,6 +231,8 @@ private:
   std::chrono::steady_clock::duration feedback_timeout_{};   // 0: feedback loss is not checked
   std::chrono::steady_clock::time_point last_feedback_{};    // last valid angles (state_mutex_)
   bool feedback_lost_ = false;   // under state_mutex_: release_stop is refused while it holds
+  std::chrono::steady_clock::duration heartbeat_timeout_{};   // 0: the Pi link is not checked
+  std::chrono::steady_clock::time_point last_heartbeat_{};    // last arm/heartbeat (state_mutex_)
   // Serial thread only: false after two angle reads in a row or one temperature/voltage read the
   // arm did not answer, true again with valid angles. While false, temperatures and voltages are
   // published invalid without a read: on a dead link each read waits ~2 s for its timeout, which
@@ -243,6 +249,7 @@ private:
   rclcpp::Publisher<ServoVoltages>::SharedPtr volt_pub_;
   rclcpp::Subscription<ArmCommand>::SharedPtr command_sub_;
   rclcpp::Subscription<std_msgs::msg::ColorRGBA>::SharedPtr led_sub_;
+  rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr heartbeat_sub_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr power_srv_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr release_srv_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr gripper_srv_;
