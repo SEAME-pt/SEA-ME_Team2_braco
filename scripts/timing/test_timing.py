@@ -11,6 +11,7 @@ import types
 
 import fault_probe
 import gripper_read
+import plan_time
 import pytest
 import serial_capture
 import serial_rtt
@@ -537,3 +538,131 @@ def test_capture_logs_temperature_replies_and_counts_them():
     assert out.lines[2].startswith('1.001\timplausible J6=168 flip(was 40)\t')
     assert out.lines[3].startswith('1.002\tunknown-format\t')
     assert cap.summary() == ('summary\treplies=3 ok=1 implausible=1 unknown-format=1 junk=1')
+
+
+# ---- plan_time.py: the cases and the summary (no ROS) ---------------------------------------
+
+GOAL_SET = {
+    'frame': 'world',
+    'start': {'position': [0.2, -0.06, 0.11], 'orientation': [1.0, 0.0, 0.0, 0.0]},
+    'goals': [
+        {'name': 'line_y', 'line': [0.2, 0.06, 0.11]},
+        {
+            'name': 'pose_turn',
+            'pose': {'position': [0.22, 0.0, 0.11], 'orientation': [0.0, 1.0, 0.0, 0.0]},
+        },
+    ],
+}
+ZERO = [0.0] * 6
+
+
+def _cases(*cases):
+    return plan_time.parse_cases({'cases': list(cases)}, GOAL_SET)
+
+
+def test_plan_goal_poses_are_the_start_and_the_pose_goals_not_the_lines():
+    assert set(plan_time.goal_poses(GOAL_SET)) == {'start', 'pose_turn'}
+
+
+def test_plan_goal_poses_refuse_a_quaternion_that_is_not_unit():
+    bad = dict(GOAL_SET, start={'position': [0, 0, 0], 'orientation': [1.0, 1.0, 0.0, 0.0]})
+    with pytest.raises(ValueError, match='unit quaternion'):
+        plan_time.goal_poses(bad)
+
+
+def test_plan_goal_poses_need_a_start():
+    with pytest.raises(ValueError, match='start'):
+        plan_time.goal_poses({'goals': []})
+
+
+def test_plan_case_takes_its_pose_from_the_goal_set():
+    (case,) = _cases({'name': 'a', 'start': [0, 1, 2, 3, 4, 5], 'goal': 'pose_turn'})
+    assert case['start'] == [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+    assert case['position'] == [0.22, 0.0, 0.11]
+    assert case['orientation'] == [0.0, 1.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize(
+    'case, message',
+    [
+        ({'start': ZERO, 'goal': 'start'}, 'needs a name'),
+        ({'name': 'a', 'start': ZERO, 'goal': 'line_y'}, 'not a pose of the goal set'),
+        ({'name': 'a', 'start': [0.0] * 5, 'goal': 'start'}, 'expected 6 numbers'),
+        ({'name': 'a', 'start': [0.0] * 5 + [math.nan], 'goal': 'start'}, 'expected 6'),
+        ({'name': 'a', 'start': [0.0] * 5 + [True], 'goal': 'start'}, 'expected 6'),
+    ],
+)
+def test_plan_case_errors(case, message):
+    with pytest.raises(ValueError, match=message):
+        _cases(case)
+
+
+def test_plan_case_names_are_unique_and_there_is_at_least_one():
+    a = {'name': 'a', 'start': ZERO, 'goal': 'start'}
+    with pytest.raises(ValueError, match='used twice'):
+        _cases(a, a)
+    with pytest.raises(ValueError, match='no cases'):
+        plan_time.parse_cases({'cases': []}, GOAL_SET)
+
+
+def test_plan_select_keeps_file_order_and_refuses_unknown_names():
+    cases = _cases(*({'name': n, 'start': ZERO, 'goal': 'start'} for n in 'abc'))
+    assert [c['name'] for c in plan_time.select(cases, 'c, a')] == ['a', 'c']
+    assert plan_time.select(cases, '') == cases
+    with pytest.raises(ValueError, match='no case named x'):
+        plan_time.select(cases, 'a,x')
+
+
+def test_plan_elbow_bounds_match_the_node():
+    center, tolerance = plan_time.elbow_bounds(math.radians(20))
+    assert center - tolerance == pytest.approx(-math.pi)
+    assert center + tolerance == pytest.approx(math.radians(20))
+
+
+def test_plan_schedule_sends_every_case_once_per_round():
+    a, b = {'name': 'a'}, {'name': 'b'}
+    assert plan_time.schedule([a, b], 2) == [(1, a), (1, b), (2, a), (2, b)]
+
+
+def test_plan_summary_leaves_failed_plans_out_of_the_times():
+    cases = [{'name': 'a'}, {'name': 'b'}]
+    attempts = [
+        {'case': 'a', 'ok': True, 'planning_time_s': 0.10, 'round_trip_s': 0.12},
+        {'case': 'a', 'ok': True, 'planning_time_s': 0.30, 'round_trip_s': 0.33},
+        {'case': 'a', 'ok': False, 'planning_time_s': 5.0, 'round_trip_s': 5.1},
+        {'case': 'b', 'ok': False, 'planning_time_s': 5.0, 'round_trip_s': 5.1},
+    ]
+    a, b = plan_time.summarize(attempts, cases)
+    assert (a['plans'], a['ok']) == (3, 2)
+    assert a['plan_p50_ms'] == pytest.approx(100.0)
+    assert a['plan_max_ms'] == a['plan_p99_ms'] == pytest.approx(300.0)
+    assert a['trip_max_ms'] == pytest.approx(330.0)
+    assert (b['plans'], b['ok'], b['plan_p50_ms']) == (1, 0, None)
+    rows = plan_time.table_rows('pc', [a, b])
+    assert rows.splitlines() == [
+        '| pc | a | 3 | 2 | 100 | 300 | 300 | 120 | 330 |',
+        '| pc | b | 1 | 0 | – | – | – | – | – |',
+    ]
+    assert plan_time.HEADER.count('|') == rows.splitlines()[0].count('|') * 2
+
+
+def test_plan_raw_line():
+    attempt = {
+        'case': 'a',
+        'ok': False,
+        'error_code': -1,
+        'planning_time_s': 5.0,
+        'round_trip_s': 5.25,
+    }
+    assert plan_time.raw_line('pc', 3, attempt) == 'pc,a,3,0,-1,5.000000,5.250000\n'
+    assert plan_time.RAW_FIELDS.count(',') == plan_time.raw_line('pc', 3, attempt).count(',')
+
+
+def test_plan_cases_file_matches_the_goal_set():
+    """The shipped plan_cases.yaml names only poses of braco_mission's goal_set.yaml."""
+    yaml = pytest.importorskip('yaml')
+    with open(plan_time.DEFAULT_GOAL_SET) as f:
+        goal_set = yaml.safe_load(f)
+    with open(plan_time.DEFAULT_CASES) as f:
+        cases = plan_time.parse_cases(yaml.safe_load(f), goal_set)
+    assert len(cases) == 4
