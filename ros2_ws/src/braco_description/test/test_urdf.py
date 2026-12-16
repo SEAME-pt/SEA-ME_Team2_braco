@@ -27,6 +27,7 @@ Processes braco.urdf.xacro and checks that
   * gazebo:=true controls exactly joint1..joint6, and the plain model has no ros2_control
   * real_arm:=true puts the braco_hardware plugin on exactly joint1..joint6
   * config/controllers.yaml: arm_controller drives joint1..joint6
+  * urdf/braco.urdf, the generated copy the web page draws, is up to date (make urdf)
   * gazebo:=true has the wrist camera at camera_link, sized like the real camera, its FOV measured
 """
 
@@ -354,6 +355,21 @@ def test_pedestal_look_does_not_change_the_mount():
         ET.tostring(gazebo.find("link[@name='g_base']/collision"))
     joint = "joint[@name='g_base_to_base_link']/origin"
     assert plain.find(joint).get('xyz') == gazebo.find(joint).get('xyz')
+
+
+def canonical(xml):
+    """Return the XML text without comments, indentation and attribute order."""
+    return ET.canonicalize(xml, strip_text=True)
+
+
+def test_generated_urdf_is_up_to_date():
+    path = os.path.join(PACKAGE_DIR, 'urdf', 'braco.urdf')
+    with open(path, encoding='utf-8') as f:
+        generated = canonical(f.read())
+    expected = canonical(ET.tostring(load_urdf(gripper_actuated='true'), encoding='unicode'))
+    # not `generated == expected` in the assert: pytest would print both whole files
+    up_to_date = generated == expected
+    assert up_to_date, 'urdf/braco.urdf is older than the xacro: run make urdf and commit it'
 
 
 def test_plain_model_has_no_ros2_control():
