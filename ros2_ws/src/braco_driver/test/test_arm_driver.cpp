@@ -795,7 +795,7 @@ TEST_F(ArmDriverTest, WatchdogStopsOnceWhenCommandsStop)
 
 TEST_F(ArmDriverTest, HeartbeatLossMidMoveLatchesAStopOnce)
 {
-  start({rclcpp::Parameter("heartbeat_timeout_ms", 200),
+  start({rclcpp::Parameter("heartbeat_timeout_ms", 150),
       rclcpp::Parameter("command_timeout_ms", 60000)});
   startHeartbeats();
   ASSERT_TRUE(take("web")->success);
@@ -814,7 +814,7 @@ TEST_F(ArmDriverTest, HeartbeatLossMidMoveLatchesAStopOnce)
 
 TEST_F(ArmDriverTest, NoHeartbeatYetLatchesAStopWhenMissionMoves)
 {
-  start({rclcpp::Parameter("heartbeat_timeout_ms", 200),
+  start({rclcpp::Parameter("heartbeat_timeout_ms", 150),
       rclcpp::Parameter("command_timeout_ms", 60000)});
   ASSERT_TRUE(take("mission")->success);
   sendJoints("mission", {target(1, 5)});
@@ -826,7 +826,7 @@ TEST_F(ArmDriverTest, NoHeartbeatYetLatchesAStopWhenMissionMoves)
 TEST_F(ArmDriverTest, HeartbeatLossDoesNotStopTheJoystick)
 {
   // The joystick is on the Jetson: it works with the Pi off
-  start({rclcpp::Parameter("heartbeat_timeout_ms", 200),
+  start({rclcpp::Parameter("heartbeat_timeout_ms", 150),
       rclcpp::Parameter("command_timeout_ms", 60000)});
   ASSERT_TRUE(take("joystick")->success);
   sendJoints("joystick", {target(1, 5)});
@@ -839,7 +839,7 @@ TEST_F(ArmDriverTest, HeartbeatLossDoesNotStopTheJoystick)
 TEST_F(ArmDriverTest, HeartbeatLossDoesNotStopAnIdleArm)
 {
   // The Pi rebooted or the cable pulled with the arm still: nothing to stop, no latch to release
-  start({rclcpp::Parameter("heartbeat_timeout_ms", 200)});
+  start({rclcpp::Parameter("heartbeat_timeout_ms", 150)});
   ASSERT_TRUE(take("web")->success);
   std::this_thread::sleep_for(600ms);
   EXPECT_EQ(frames(protocol::STOP), 0u);

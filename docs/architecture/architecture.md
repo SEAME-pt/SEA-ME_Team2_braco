@@ -125,7 +125,7 @@ Details: [ADR-0002](../decisions/ADR-0002-unique-control.md) (owner), [ADR-0003]
 | STOP | always, from anyone; latches and frees the control until `/arm/release_stop` (from 3 s after it) |
 | HALT | routine stop, from anyone; no latch, the owner keeps the control |
 | Serial link lost | no valid angles for 1 s latches a STOP; `/arm/release_stop` refused until they are back |
-| Pi link lost | the arm moving for `web` or `mission` and no `/arm/heartbeat` for 200 ms latches a STOP; idle, or moving for `joystick` or `script`, nothing happens |
+| Pi link lost | the arm moving for `web` or `mission` and no `/arm/heartbeat` for 150 ms latches a STOP; idle, or moving for `joystick` or `script`, nothing happens |
 | Lose | `release`, forced away, 5 s without motion, or a STOP |
 
 | Client | Takes | Releases |
@@ -238,7 +238,7 @@ Devices come from launch arguments (filled from `docker/.env`); tuning comes fro
 | `device` (joystick) | `/dev/input/js0` |
 | `camera` | `/dev/video0` |
 
-Key parameters: `command_timeout_ms` 300 (watchdog), `feedback_timeout_s` 1.0 (serial link lost), `heartbeat_timeout_ms` 200 (Pi link lost; 0 turns it off), `control_idle_s` 5.0, `state_rate_hz` 20 (idle; after every command under commands), `command_gap_ms` 25, `auto_rest_on_hot` / `park_on_hot` true, `force_button` 8 / `force_hold_s` 1.0.
+Key parameters: `command_timeout_ms` 300 (watchdog), `feedback_timeout_s` 1.0 (serial link lost), `heartbeat_timeout_ms` 150 (Pi link lost; 0 turns it off), `control_idle_s` 5.0, `state_rate_hz` 20 (idle; after every command under commands), `command_gap_ms` 25, `auto_rest_on_hot` / `park_on_hot` true, `force_button` 8 / `force_hold_s` 1.0.
 
 ---
 

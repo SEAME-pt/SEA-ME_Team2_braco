@@ -29,8 +29,8 @@ PROBE=${FAULT_PROBE:-/opt/braco/scripts/timing/fault_probe.py}
 # command_timeout_ms (300) + a serial pass + the Atom stopping the servo (~150 ms, 181 ms max, as it takes
 # to start one: timing-budget.md) + a /joint_states period
 WATCHDOG_MAX_MS=${FAULT_WATCHDOG_MAX_MS:-550}
-# The same with arm_driver's heartbeat_timeout_ms (200) in place of the watchdog: the Pi-Jetson cable cut
-HEARTBEAT_MAX_MS=${FAULT_HEARTBEAT_MAX_MS:-470}
+# The same with arm_driver's heartbeat_timeout_ms (150) in place of the watchdog: the Pi-Jetson cable cut
+HEARTBEAT_MAX_MS=${FAULT_HEARTBEAT_MAX_MS:-420}
 STOP_MAX_MS=${FAULT_STOP_MAX_MS:-300}           # a STOP or deactivate until the pose stops changing
 STOP_HOLD_S=${FAULT_STOP_HOLD_S:-3.5}           # arm_driver stop_hold_s (3 s) plus a margin
 ONLY=${FAULT_ONLY:-}                           # section numbers to run ("7", "4 8"); empty: all

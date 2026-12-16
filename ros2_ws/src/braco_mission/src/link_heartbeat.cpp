@@ -16,7 +16,7 @@
 //
 // Publishes an empty arm/heartbeat every 50 ms (20 Hz). arm_driver, on the Jetson, latches a STOP
 // when the arm moves for web or mission (both on the Pi) and none came for heartbeat_timeout_ms
-// (200 ms in braco.yaml): the cable to the Jetson is taken as lost. No logic here: arm_driver
+// (150 ms in braco.yaml): the cable to the Jetson is taken as lost. No logic here: arm_driver
 // only uses the time each message arrives, on its own clock.
 
 #include <chrono>
@@ -30,7 +30,8 @@
 namespace
 {
 
-// 4 beats per arm_driver timeout: two lost beats still pass, even with the Pi's CPU busy
+// 3 beats per arm_driver timeout: a beat ~100 ms late (or one lost) still passes. The worst delay
+// measured was ~20 ms (2026-12-15, Pi 5 at full CPU), so a 150 ms gap means something went wrong
 constexpr std::chrono::milliseconds PERIOD{50};
 
 class LinkHeartbeat : public rclcpp::Node
