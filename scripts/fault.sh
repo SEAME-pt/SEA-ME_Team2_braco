@@ -371,9 +371,10 @@ want 6 && say "6. The network is cut mid-move: the Pi-Jetson cable, then a PC's 
 # is sent from here. The move comes from the Jetson as `web`, like the page's, so its commands keep coming with no
 # cable (as a MoveIt goal's do from ros2_control_node) and the command watchdog stays quiet: a stop can only be the
 # heartbeat's. The Pi only runs link_heartbeat. The record runs on the Jetson, which keeps /joint_states and
-# /arm/stopped with no cable. t0 is the operator's Enter, pressed with the pull by hand: off by up to ~0.2 s
+# /arm/stopped with no cable. t0 is the last /arm/heartbeat before the gap (the probe's heartbeat_lost mark), on
+# the Jetson's clock as arm_driver takes it: within one heartbeat period (50 ms) of the pull, whenever Enter is hit
 cable_cut() {
-  local r ms lat deg t0 target
+  local r ms lat deg t0 target beat
   if ! ask "Joint 1 will turn $CABLE_SWING deg at speed $CABLE_SPEED, as the page (web); the Pi must run link_heartbeat. Is the area clear?"; then
     record SKIP "cable cut (operator did not confirm the area)"
     return
@@ -381,10 +382,23 @@ cable_cut() {
   target=$(target_away "$CABLE_SWING")
   watch_start cable 25
   stream_start cable --source web --take --angle "$target" --speed "$CABLE_SPEED"
-  read -r -p "Joint 1 is moving: pull the cable between the Pi and the Jetson and press Enter at the same time... " _
-  t0=$(now)
+  read -r -p "Joint 1 is moving: pull the cable between the Pi and the Jetson, then press Enter... " _
   wait "$WATCH_PID"
   kill_probes stream
+  beat=$(sed -n 's/^# heartbeat \([0-9.]*\).*/\1/p' "$DIR/cable.txt" | head -1)
+  t0=$(sed -n 's/^# heartbeat_lost \([0-9.]*\).*/\1/p' "$DIR/cable.txt" | head -1)
+  if [[ -z $beat || -z $t0 ]]; then
+    if [[ -z $beat ]]; then
+      r="no /arm/heartbeat before the cut: is link_heartbeat running on the Pi? (ros2 topic hz /arm/heartbeat)"
+    else
+      r="the heartbeats never stopped: was the cable pulled, and is the Pi's DDS on the cable only (compose/rasp.yml)?"
+    fi
+    record FAIL "cable cut: $r"
+    row "Cable Pi-Jetson cut mid-move" "**FAIL**: $r" "-"
+    read -r -p "Plug the cable back in and press Enter... " _
+    [[ $(latched) == true ]] && resume
+    return
+  fi
   r=$(analyse cable "$t0")
   ms=$(field "$r" stop_ms)
   lat=$(field "$r" latched_ms)

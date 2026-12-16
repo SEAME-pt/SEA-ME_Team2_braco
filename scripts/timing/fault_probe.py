@@ -13,7 +13,9 @@ except `analyse`, which needs no ROS and runs on the host.
     watch       records /joint_states, one line per message: wall time and the six angles (rad).
                 --action stop|deactivate|kill-driver --after S sends a STOP, deactivates
                 arm_driver or kills it (SIGKILL) S s after the first message, and marks it in
-                the record. With --after-motion, S s after the arm starts moving instead
+                the record. With --after-motion, S s after the arm starts moving instead. It
+                also marks `heartbeat_lost`: the last /arm/heartbeat from the Pi before a gap of
+                HEARTBEAT_GAP_S, which is when the Pi-Jetson cable was pulled
     pose        prints the six angles now, in degrees
     analyse     reads a watch record: was the arm moving at the fault, how long it took to stop
                 after it, and how far it went (from --since, else the record's action, else its
@@ -37,6 +39,9 @@ MOVING_WINDOW_S = 1.0  # motion this long before the fault counts as "moving at 
 MOTION_DEG = 1.0  # --die-after-motion, --after-motion: the arm has started once the moved joint
 # went this far. That joint only: the wrist joints wobble ~1 deg when a client takes the control
 DRIVER_PATTERN = '[l]ib/braco_driver/arm_driver'  # pkill -f: the arm_driver process, not this one
+# link_heartbeat sends every 50 ms (worst interval measured 2026-12-15: 119 ms, Pi 5 at full CPU):
+# a longer gap is the cable pulled, and the last heartbeat before it is when
+HEARTBEAT_GAP_S = 0.15
 
 
 # ---- Analysis (no ROS) ------------------------------------------------------------------
@@ -103,6 +108,13 @@ def stop_ms(samples, t0, still_deg=STILL_DEG, window=STILL_WINDOW_S):
         if all(step_deg(pose, a) < still_deg for a in later):
             return max(0.0, (tk - t0) * 1000.0)
     return None
+
+
+def heartbeat_lost(last_beat, now, gap=HEARTBEAT_GAP_S):
+    """The time of the last heartbeat once none came for `gap` s after it, else None."""
+    if last_beat is None or now - last_beat <= gap:
+        return None
+    return last_beat
 
 
 def travel_deg(samples, t0):
@@ -262,9 +274,9 @@ def run_watch(node, args):
     from lifecycle_msgs.srv import ChangeState
     from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
     from sensor_msgs.msg import JointState
-    from std_msgs.msg import Bool
+    from std_msgs.msg import Bool, Empty
 
-    state = {'first': None, 'pose': None, 'moved': None, 'acted': None}
+    state = {'first': None, 'pose': None, 'moved': None, 'acted': None, 'beat': None, 'lost': None}
 
     def on_joints(m):
         # arm_driver's stamp (wall clock): a probe that stalls must not shift the samples
@@ -291,6 +303,14 @@ def run_watch(node, args):
     )
     node.create_subscription(JointState, 'joint_states', on_joints, 10)
     node.create_subscription(Bool, 'arm/stopped', on_stopped, latched)
+
+    def on_heartbeat(_):
+        # Arrival time on this machine, as arm_driver's check takes it; the first one is marked
+        if state['beat'] is None:
+            mark('heartbeat')
+        state['beat'] = time.time()
+
+    node.create_subscription(Empty, 'arm/heartbeat', on_heartbeat, 10)
     pub = node.create_publisher(ArmCommand, 'arm/command', 10)
     change = node.create_client(ChangeState, 'arm_driver/change_state')
     if args.action == 'stop':
@@ -301,6 +321,10 @@ def run_watch(node, args):
     end = time.monotonic() + args.duration
     while time.monotonic() < end:
         rclpy.spin_once(node, timeout_sec=0.02)
+        if state['lost'] is None:
+            state['lost'] = heartbeat_lost(state['beat'], time.time())
+            if state['lost'] is not None:
+                mark('heartbeat_lost', state['lost'])
         due = action_due(
             time.time(), state['first'], state['moved'], args.after, args.after_motion
         )
