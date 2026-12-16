@@ -346,7 +346,8 @@ export function render(root) {
     const caps = s.capabilities || [];
     root.querySelectorAll("[data-cap]").forEach((el) => { el.hidden = !caps.includes(el.dataset.cap); });
     $("#c-extra").hidden = !["gripper", "led", "rest"].some((c) => caps.includes(c));
-    $("#c-grip-state").textContent = s.gripper || "—";
+    // what it reads now; without a reading, the last thing the page told it
+    $("#c-grip-state").textContent = s.gripper_open == null ? s.gripper || "—" : `${Math.round(s.gripper_open)}% open`;
     $("#c-rest-state").textContent = s.resting ? "on" : "off";
     $("#c-rest-on").textContent = s.resting ? "Rest off" : "Rest on";
     if (s.led && document.activeElement !== $("#c-led")) $("#c-led").value = hex(s.led);

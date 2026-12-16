@@ -37,7 +37,7 @@ from fastapi.responses import PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import docs, github, ros
+from . import docs, github, model, ros
 from .arm import (
     JOINT_LIMITS,
     POSES,
@@ -467,6 +467,21 @@ def camera_stream():
     )
 
 
+# ---- 3D model ---------------------------------------------------------------------------
+
+
+@app.get('/model/{path:path}')
+def model_file(path: str, request: Request):
+    """braco_description's urdf/braco.urdf and meshes/, for the page's 3D arm."""
+    file = model.find(path)
+    if file is None:
+        raise HTTPException(status_code=404, detail='model file not found')
+    status, body, headers = model.load(
+        file, request.headers.get('accept-encoding', ''), request.headers.get('if-none-match', '')
+    )
+    return Response(content=body, status_code=status, headers=headers)
+
+
 # ---- websockets ---------------------------------------------------------------------
 
 
@@ -560,4 +575,17 @@ def sprints(refresh: bool = False):
     return github.sprints(force=refresh)
 
 
-app.mount('/', StaticFiles(directory=str(STATIC), html=True), name='static')
+class PageFiles(StaticFiles):
+    """The page's files, checked by the browser on every load (304 when unchanged).
+
+    Without Cache-Control the browser guesses how long its copy is good, and keeps running the old
+    JavaScript after an update of the page.
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers['Cache-Control'] = 'no-cache'
+        return response
+
+
+app.mount('/', PageFiles(directory=str(STATIC), html=True), name='static')
