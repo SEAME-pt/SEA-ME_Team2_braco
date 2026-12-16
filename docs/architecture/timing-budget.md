@@ -1,7 +1,8 @@
 # Timing budget of the real arm
 
 Measured timing of the path from ROS 2 to the myCobot 280 on the Jetson Nano: serial round trip, `/joint_states` rate,
-command → motion latency and the effect of `SCHED_FIFO`. Input for the ros2_control `update_rate`
+command → motion latency and the effect of `SCHED_FIFO`; and, on the Raspberry Pi, the `/joint_states` rate and MoveIt's
+planning time. Input for the ros2_control `update_rate`
 ([controllers.yaml](../../ros2_ws/src/braco_description/config/controllers.yaml)) and [ADR-0004](../decisions/ADR-0004-trajectories-through-arm-driver.md).
 
 Architecture: [architecture.md](architecture.md).
@@ -9,8 +10,9 @@ Architecture: [architecture.md](architecture.md).
 **Contents:** [Summary](#summary) · [Serial loop of `arm_driver`](#serial-loop-of-arm_driver) · [Results](#results) ·
 [What it means](#what-it-means) · [What would change it](#what-would-change-it) · [Method](#method)
 
-Real arm, Jetson Nano, no desktop (`multi-user.target`), `arm_driver` alone in a `real` container (no
+Results 1–5: real arm, Jetson Nano, no desktop (`multi-user.target`), `arm_driver` alone in a `real` container (no
 `temperature_monitor`, joystick, camera or page). Results 1–3 measured on **2026-11-09**, result 4 on **2026-11-17**, result 5 on **2026-11-27**.
+Result 6, on the Raspberry Pi and the PC, has its own setup: **2026-12-15** and **2026-12-16**.
 
 ## Summary
 
@@ -21,6 +23,8 @@ Real arm, Jetson Nano, no desktop (`multi-user.target`), `arm_driver` alone in a
 | `/joint_states`, continuous commands (the plugin's `write()`) | **~27 Hz** (37 ms) since 2026-11-27 ([result 5](#5-after-the-serial-loop-change)); was ~14 Hz (70 ms) | `command_gap_ms` 25 ms + angle read ~11 ms after every motion command |
 | Command → first joint motion (J6, 5°, speed 30) | **~150 ms** p50, 117 ms min, 181 ms max since 2026-11-27; was ~205 ms p50, 140 ms min, 268 ms max | Atom and servos starting the move |
 | `/joint_states` under CPU load, default vs `SCHED_FIFO` | p50 72 ms, p99 **96 ms** in both; max 108 → 100 ms | Temperature read every 2 s (p99); waiting for a core (max) |
+| `/joint_states` received on the Raspberry Pi, arm idle | **19.1 Hz** at `state_rate_hz` 20 ([result 6](#6-raspberry-pi-joint_states-rate-and-planning-time)) | The rate `arm_driver` publishes at |
+| Planning one point-to-point move, Raspberry Pi vs PC | planner **25 ms** vs 15 ms p50; request to answer **64 ms** vs 34 ms p50, 138 ms vs 69 ms max | CPU of the machine that runs `move_group` |
 
 **Conclusion:** during a trajectory the real arm takes a new command and gives a new position about every **37 ms
 (~27 Hz)**, and starts moving **~150 ms** after a command (2026-11-27; before: 70 ms and ~200 ms). Neither depends on `state_rate_hz` or on the controller's
@@ -181,6 +185,52 @@ Where the time goes, under load 100/s:
 - The Atom answers as fast right after a command as when still: the extra time under load was `tcdrain`, not the Atom.
 - The read inside `arm_driver` (~11 ms) is ~2.5 ms slower than the script's: likely the `tcdrain` after the request.
 
+### 6. Raspberry Pi: `/joint_states` rate and planning time
+
+Nothing moved: the first script only listens, the second sends plan-only goals.
+
+| | Raspberry Pi | PC |
+|---|---|---|
+| Date | 2026-12-16 | 2026-12-15 |
+| Machine | Raspberry Pi 5, 16 GB, no cooler ([raspberry-pi.md](../hardware/raspberry-pi.md)) | Intel Core i9-13980HX, 32 threads, 30 GB |
+| `move_group` | `mission` container (`real.launch.py`), with the page running | `dev` container (`demo.launch.py`, mock arm) |
+| `/joint_states` from | the Jetson's `real` container, over the cable; arm idle | the mock arm |
+
+`/joint_states` rate on the Raspberry Pi (`js_rate.py`, 60 s, `state_rate_hz` 20):
+
+| Msgs | Hz | Mean ms | p50 ms | p99 ms | Max ms | Late > 75 ms |
+|---|---|---|---|---|---|---|
+| 1145 | **19.1** | 52.4 | 52.0 | 60.6 | 72.0 | 0 % |
+
+The Raspberry Pi receives the rate measured on the Jetson while idle (18.4 to 18.7 Hz in results 2 and 5): the cable does
+not lower it. The intervals come from `header.stamp`, set on the Jetson, so this is not the latency of the cable.
+
+Planning time (`plan_time.py`, 20 plans per case, the cases in turn; start states and goals in
+[plan_cases.yaml](../../scripts/timing/plan_cases.yaml)). *Planning* is the time `move_group` reports; *round trip* is
+from sending the goal to its result, on the same machine:
+
+| Machine | Case | Planned | Planning p50 ms | Max ms | Round trip p50 ms | Max ms |
+|---|---|---|---|---|---|---|
+| Raspberry Pi | `start_to_turn` | 20 / 20 | 25 | 44 | 63 | 98 |
+| Raspberry Pi | `start_to_tilted` | 20 / 20 | 24 | 46 | 63 | 101 |
+| Raspberry Pi | `turn_to_start` | 20 / 20 | 24 | 64 | 64 | 138 |
+| Raspberry Pi | `tilted_to_start` | 20 / 20 | 25 | 54 | 63 | 91 |
+| **Raspberry Pi** | **all** | **80 / 80** | **25** | **64** | **64** | **138** |
+| PC | `start_to_turn` | 20 / 20 | 15 | 45 | 32 | 63 |
+| PC | `start_to_tilted` | 20 / 20 | 15 | 34 | 34 | 47 |
+| PC | `turn_to_start` | 20 / 20 | 14 | 33 | 30 | 69 |
+| PC | `tilted_to_start` | 20 / 20 | 18 | 55 | 39 | 69 |
+| **PC** | **all** | **80 / 80** | **15** | **55** | **34** | **69** |
+
+- The Raspberry Pi takes 1.6× the PC's planning time and 1.9× its round trip (p50): ~30 ms more per move.
+- The Raspberry Pi stayed at 2.4 GHz with no throttling flag; 63 °C before the plans, 66 °C after. The 80 plans took about
+  8 s, so this says nothing about sustained load, which does throttle the board
+  ([cooling](../hardware/raspberry-pi.md#cooling)).
+- Same on both: the request `/move_to_pose` makes (one attempt, elbow limit), the MoveIt configuration and a planning
+  scene with no objects. Different: the Raspberry Pi plans with the real arm's model (gripper fingers fixed).
+- Not measured: straight lines (`/move_cartesian`), a scene with the table, and refused goals: the one tried on the
+  Raspberry Pi used the whole 5 s allowed ([resources.md](resources.md)).
+
 ## What it means
 
 | For | Consequence |
@@ -191,6 +241,7 @@ Where the time goes, under load 100/s:
 | Watchdog | `command_timeout_ms` 300 vs 37 ms between commands under load: 8× margin |
 | `state_rate_hz` | 20 stays. Higher helps only while idle, where no client needs it |
 | Joystick `state_timeout_ms` 150 | Under commands `/joint_states` comes every ~37 ms, but one run had a 230 ms gap: above 150 ms a jog can pause once. Cause not confirmed (likely a lost read plus a temperature read in one pass) |
+| `move_group` on the Raspberry Pi | Planning costs ~30 ms more per move than on the PC, little next to a move of seconds: no reason in the planning time to move it to the PC |
 | `SCHED_FIFO` | Not enabled: it removes the small waits for a core, not the 2 s temperature read ([below](#sched_fifo)) |
 
 ### SCHED_FIFO
@@ -237,6 +288,21 @@ docker exec -it timing ros_entrypoint.sh bash                # terminal B, in /o
    `arm_driver`, once with it started as `chrt -f 80 ros2 run braco_driver arm_driver …`. Plots:
    `plot_jitter.py --requested 20 --run default=<csv> --run fifo=<csv> --out <folder>`.
 6. B: `ros2 run braco_bringup park`; host: `make up`.
+
+Result 6 needs no free serial port: the Jetson and the Raspberry Pi run `make up`, the arm is idle and nobody uses it.
+
+```bash
+# Raspberry Pi
+mkdir -p ros2_ws/bags/timing                                 # host, in the repository; the same on the PC
+docker exec -it braco-mission-1 ros_entrypoint.sh bash       # then, in /opt/braco/scripts/timing:
+python3 js_rate.py --requested 20 --label raspberry-pi-idle --duration 60 --out /ws/bags/timing/rate.md
+python3 plan_time.py --label raspberry-pi --repeat 20 --out /ws/bags/timing/plan.md --raw /ws/bags/timing/plan-raspberry-pi.csv
+vcgencmd measure_temp; vcgencmd get_throttled                # host, before and after each run
+
+# PC, two `make shell` terminals, both with ROS_DOMAIN_ID=29 (never the real arm's 22)
+ros2 launch braco_moveit_config demo.launch.py rviz:=false   # terminal A
+python3 plan_time.py --label pc --repeat 20 --out /ws/bags/timing/plan.md --raw /ws/bags/timing/plan-pc.csv   # terminal B
+```
 
 Results are written to `ros2_ws/bags/timing/` (git-ignored); only the `SCHED_FIFO` plots are kept, in
 [timing/sched-fifo/](timing/sched-fifo/).
