@@ -35,6 +35,9 @@ STOP_MAX_MS=${FAULT_STOP_MAX_MS:-300}           # a STOP or deactivate until the
 STOP_HOLD_S=${FAULT_STOP_HOLD_S:-3.5}           # arm_driver stop_hold_s (3 s) plus a margin
 ONLY=${FAULT_ONLY:-}                           # section numbers to run ("7", "4 8"); empty: all
 SWING=${FAULT_SWING_DEG:-25}                    # how far joint 1 moves in each test
+# The cable cut needs a move long enough to pull the cable by hand during it (25 deg at speed 10 is ~1 s)
+CABLE_SWING=${FAULT_CABLE_SWING_DEG:-60}
+CABLE_SPEED=${FAULT_CABLE_SPEED:-5}
 
 pass=0
 fail=0
@@ -126,10 +129,10 @@ j1_deg() {  # joint 1 now, in degrees, rounded
   probe pose 2>/dev/null | tr -d '\r' | awk '{printf "%.0f", $1}'
 }
 
-target_away() {  # a joint 1 target SWING deg away from now, toward 0 (keeps away from the limits)
-  local j1
+target_away() {  # target_away [DEG]: a joint 1 target DEG (SWING) away from now, toward 0 (away from the limits)
+  local j1 swing=${1:-$SWING}
   j1=$(j1_deg)
-  if ((j1 > 0)); then echo $((j1 - SWING)); else echo $((j1 + SWING)); fi
+  if ((j1 > 0)); then echo $((j1 - swing)); else echo $((j1 + swing)); fi
 }
 
 resume() {  # release the STOP after the hold; the arm does not move
@@ -364,19 +367,24 @@ else
 fi
 
 want 6 && say "6. The network is cut mid-move: the Pi-Jetson cable, then a PC's network"
-# The cable: arm_driver latches a STOP by itself when the Pi's heartbeat stops (heartbeat_timeout_ms), so nothing
-# is sent from here. The record runs on the Jetson, which keeps /joint_states and /arm/stopped with no cable.
-# t0 is the operator's Enter, pressed with the pull by hand: off by up to ~0.2 s
+# The cable: arm_driver latches a STOP by itself when the Pi's heartbeat stops (heartbeat_timeout_ms), so no STOP
+# is sent from here. The move comes from the Jetson as `web`, like the page's, so its commands keep coming with no
+# cable (as a MoveIt goal's do from ros2_control_node) and the command watchdog stays quiet: a stop can only be the
+# heartbeat's. The Pi only runs link_heartbeat. The record runs on the Jetson, which keeps /joint_states and
+# /arm/stopped with no cable. t0 is the operator's Enter, pressed with the pull by hand: off by up to ~0.2 s
 cable_cut() {
-  local r ms lat deg t0
-  if ! ask "On the Pi, start a slow move (a move_to_pose goal there, or the page). Is it moving?"; then
-    record SKIP "cable cut (no move)"
+  local r ms lat deg t0 target
+  if ! ask "Joint 1 will turn $CABLE_SWING deg at speed $CABLE_SPEED, as the page (web); the Pi must run link_heartbeat. Is the area clear?"; then
+    record SKIP "cable cut (operator did not confirm the area)"
     return
   fi
-  watch_start cable 20
-  read -r -p "Pull the cable between the Pi and the Jetson and press Enter at the same time... " _
+  target=$(target_away "$CABLE_SWING")
+  watch_start cable 25
+  stream_start cable --source web --take --angle "$target" --speed "$CABLE_SPEED"
+  read -r -p "Joint 1 is moving: pull the cable between the Pi and the Jetson and press Enter at the same time... " _
   t0=$(now)
   wait "$WATCH_PID"
+  kill_probes stream
   r=$(analyse cable "$t0")
   ms=$(field "$r" stop_ms)
   lat=$(field "$r" latched_ms)
