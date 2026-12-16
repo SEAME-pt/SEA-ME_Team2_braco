@@ -46,10 +46,11 @@ about 1.3 s after the loss (2.5 s at most): while the arm does not answer, tempe
 invalid without waiting on the port.
 **Pi link lost:** `web` and `mission` run on the Raspberry Pi, and during a MoveIt goal the motion commands come from
 `ros2_control_node` on the Jetson, so the watchdog cannot see the cable to the Pi. While the arm moves for `web` or
-`mission`, no `/arm/heartbeat` for `heartbeat_timeout_ms` (200 ms in `braco.yaml`; the node's default, 0, turns it
-off) latches a STOP from `heartbeat`. Idle, or moving for `joystick` or `script`, nothing happens: those work without
-the Pi. Only the arrival time counts, on this machine's clock. The latch frees the control, so it fires once; when
-the cable is back the heartbeats update the time by themselves, and a person releases the latch as after any STOP.
+`mission`, no `/arm/heartbeat` for `heartbeat_timeout_ms` (200 ms; 0 turns it off) latches a STOP from
+`heartbeat`. Idle, or moving for `joystick` or `script`, nothing happens: those work without the Pi. Only the arrival
+time counts, on this machine's clock. The latch frees the control, so it fires once; when the cable is back the
+heartbeats update the time by themselves, and a person releases the latch as after any STOP. Tested by the
+`Heartbeat*` cases of `test/test_arm_driver.cpp`.
 `power_on`, `set_gripper` and `release_servos` carry no source: clients call them only while they own the
 control. The rule is `ControlLease` (`include/braco_driver/control.hpp`), tested by `test/test_control.cpp`.
 

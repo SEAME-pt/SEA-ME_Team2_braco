@@ -238,7 +238,7 @@ Devices come from launch arguments (filled from `docker/.env`); tuning comes fro
 | `device` (joystick) | `/dev/input/js0` |
 | `camera` | `/dev/video0` |
 
-Key parameters: `command_timeout_ms` 300 (watchdog), `feedback_timeout_s` 1.0 (serial link lost), `heartbeat_timeout_ms` 200 (Pi link lost; 0, the node's default, turns it off), `control_idle_s` 5.0, `state_rate_hz` 20 (idle; after every command under commands), `command_gap_ms` 25, `auto_rest_on_hot` / `park_on_hot` true, `force_button` 8 / `force_hold_s` 1.0.
+Key parameters: `command_timeout_ms` 300 (watchdog), `feedback_timeout_s` 1.0 (serial link lost), `heartbeat_timeout_ms` 200 (Pi link lost; 0 turns it off), `control_idle_s` 5.0, `state_rate_hz` 20 (idle; after every command under commands), `command_gap_ms` 25, `auto_rest_on_hot` / `park_on_hot` true, `force_button` 8 / `force_hold_s` 1.0.
 
 ---
 

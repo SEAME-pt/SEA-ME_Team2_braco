@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -78,6 +79,7 @@ protected:
 
   void TearDown() override
   {
+    stopHeartbeats();
     if (executor_) {executor_->cancel();}
     if (spinner_.joinable()) {spinner_.join();}
     client_.reset();
@@ -86,12 +88,19 @@ protected:
   }
 
   // The driver on the fake arm's port (temperatures every 0.2 s), and the client node, both
-  // spinning in one thread.
+  // spinning in one thread. There is no Pi here: the heartbeat check is off unless a test sets
+  // heartbeat_timeout_ms, else every move by web or mission would latch a STOP.
   void start(const std::vector<rclcpp::Parameter> & extra = {})
   {
     std::vector<rclcpp::Parameter> params = {
       rclcpp::Parameter("port", arm_->path()),
       rclcpp::Parameter("temp_period_s", 0.2)};
+    const bool sets_heartbeat = std::any_of(
+      extra.begin(), extra.end(),
+      [](const rclcpp::Parameter & p) {return p.get_name() == "heartbeat_timeout_ms";});
+    if (!sets_heartbeat) {
+      params.emplace_back("heartbeat_timeout_ms", 0);
+    }
     params.insert(params.end(), extra.begin(), extra.end());
     driver_ = std::make_shared<braco_driver::ArmDriver>(
       rclcpp::NodeOptions().parameter_overrides(params));
@@ -102,6 +111,7 @@ protected:
     const auto latched = rclcpp::QoS(1).transient_local();
     command_pub_ = client_->create_publisher<ArmCommand>("arm/command", 10);
     led_pub_ = client_->create_publisher<std_msgs::msg::ColorRGBA>("arm/led", 10);
+    heartbeat_pub_ = client_->create_publisher<std_msgs::msg::Empty>("arm/heartbeat", 1);
     joint_sub_ = client_->create_subscription<sensor_msgs::msg::JointState>(
       "joint_states", 10, [this](const sensor_msgs::msg::JointState & msg) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -147,6 +157,26 @@ protected:
     // A message published before the subscription is matched would be lost
     ASSERT_TRUE(waitUntil([this] {return command_pub_->get_subscription_count() > 0;}));
     ASSERT_TRUE(waitUntil([this] {return led_pub_->get_subscription_count() > 0;}));
+    ASSERT_TRUE(waitUntil([this] {return heartbeat_pub_->get_subscription_count() > 0;}));
+  }
+
+  // arm/heartbeat every 50 ms from a thread of its own, as link_heartbeat on the Pi, until
+  // stopHeartbeats(): the cable pulled
+  void startHeartbeats()
+  {
+    beating_ = true;
+    beat_thread_ = std::thread([this] {
+          while (beating_) {
+            heartbeat_pub_->publish(std_msgs::msg::Empty());
+            std::this_thread::sleep_for(50ms);
+          }
+        });
+  }
+
+  void stopHeartbeats()
+  {
+    beating_ = false;
+    if (beat_thread_.joinable()) {beat_thread_.join();}
   }
 
   template<typename Srv>
@@ -254,6 +284,8 @@ protected:
   std::shared_ptr<rclcpp::Node> client_;
   std::shared_ptr<rclcpp::executors::SingleThreadedExecutor> executor_;
   std::thread spinner_;
+  std::atomic<bool> beating_{false};
+  std::thread beat_thread_;
 
   std::mutex mutex_;
   std::vector<sensor_msgs::msg::JointState> joints_;
@@ -265,6 +297,7 @@ protected:
 
   rclcpp::Publisher<ArmCommand>::SharedPtr command_pub_;
   rclcpp::Publisher<std_msgs::msg::ColorRGBA>::SharedPtr led_pub_;
+  rclcpp::Publisher<std_msgs::msg::Empty>::SharedPtr heartbeat_pub_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_sub_;
   rclcpp::Subscription<ServoTemperatures>::SharedPtr temp_sub_;
   rclcpp::Subscription<ServoVoltages>::SharedPtr volt_sub_;
@@ -755,6 +788,74 @@ TEST_F(ArmDriverTest, WatchdogStopsOnceWhenCommandsStop)
   EXPECT_TRUE(waitUntil([this] {return frames(protocol::STOP) == 1;}));
   std::this_thread::sleep_for(500ms);
   EXPECT_EQ(frames(protocol::STOP), 1u);   // once, not on every pass
+}
+
+// ---- Pi link (arm/heartbeat) ------------------------------------------------------
+// The command watchdog is off (60 s) in these tests: any STOP comes from the heartbeat check.
+
+TEST_F(ArmDriverTest, HeartbeatLossMidMoveLatchesAStopOnce)
+{
+  start({rclcpp::Parameter("heartbeat_timeout_ms", 200),
+      rclcpp::Parameter("command_timeout_ms", 60000)});
+  startHeartbeats();
+  ASSERT_TRUE(take("web")->success);
+  sendJoints("web", {target(1, 5)});
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 1;}));
+  std::this_thread::sleep_for(500ms);
+  EXPECT_EQ(frames(protocol::STOP), 0u) << "a STOP while the heartbeats came";
+
+  stopHeartbeats();   // the cable pulled
+  EXPECT_TRUE(waitUntil([this] {return frames(protocol::STOP) == 1;}));
+  EXPECT_TRUE(waitUntil([this] {return lastStopped() == 1;}));
+  EXPECT_FALSE(take("web")->success) << "the STOP did not latch";
+  std::this_thread::sleep_for(500ms);
+  EXPECT_EQ(frames(protocol::STOP), 1u);   // once: the latch freed the control
+}
+
+TEST_F(ArmDriverTest, NoHeartbeatYetLatchesAStopWhenMissionMoves)
+{
+  start({rclcpp::Parameter("heartbeat_timeout_ms", 200),
+      rclcpp::Parameter("command_timeout_ms", 60000)});
+  ASSERT_TRUE(take("mission")->success);
+  sendJoints("mission", {target(1, 5)});
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 1;}));
+  EXPECT_TRUE(waitUntil([this] {return frames(protocol::STOP) == 1;}));
+  EXPECT_TRUE(waitUntil([this] {return lastStopped() == 1;}));
+}
+
+TEST_F(ArmDriverTest, HeartbeatLossDoesNotStopTheJoystick)
+{
+  // The joystick is on the Jetson: it works with the Pi off
+  start({rclcpp::Parameter("heartbeat_timeout_ms", 200),
+      rclcpp::Parameter("command_timeout_ms", 60000)});
+  ASSERT_TRUE(take("joystick")->success);
+  sendJoints("joystick", {target(1, 5)});
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 1;}));
+  std::this_thread::sleep_for(600ms);
+  EXPECT_EQ(frames(protocol::STOP), 0u);
+  EXPECT_NE(lastStopped(), 1);
+}
+
+TEST_F(ArmDriverTest, HeartbeatLossDoesNotStopAnIdleArm)
+{
+  // The Pi rebooted or the cable pulled with the arm still: nothing to stop, no latch to release
+  start({rclcpp::Parameter("heartbeat_timeout_ms", 200)});
+  ASSERT_TRUE(take("web")->success);
+  std::this_thread::sleep_for(600ms);
+  EXPECT_EQ(frames(protocol::STOP), 0u);
+  EXPECT_NE(lastStopped(), 1);
+}
+
+TEST_F(ArmDriverTest, HeartbeatCheckIsOffAtZero)
+{
+  start({rclcpp::Parameter("heartbeat_timeout_ms", 0),
+      rclcpp::Parameter("command_timeout_ms", 60000)});
+  ASSERT_TRUE(take("web")->success);
+  sendJoints("web", {target(1, 5)});
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 1;}));
+  std::this_thread::sleep_for(600ms);
+  EXPECT_EQ(frames(protocol::STOP), 0u);
+  EXPECT_NE(lastStopped(), 1);
 }
 
 // ---- Rest mode and services -------------------------------------------------------

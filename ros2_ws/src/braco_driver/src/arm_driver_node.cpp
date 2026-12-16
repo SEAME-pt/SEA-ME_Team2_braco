@@ -75,7 +75,7 @@ ArmDriver::ArmDriver(const rclcpp::NodeOptions & options)
   declare_parameter<double>("control_idle_s", 5.0);
   declare_parameter<double>("stop_hold_s", 3.0);
   declare_parameter<double>("feedback_timeout_s", 1.0);
-  declare_parameter<int>("heartbeat_timeout_ms", 0);   // 0: off (no Pi in tests and simulation)
+  declare_parameter<int>("heartbeat_timeout_ms", 200);   // 0: off
   declare_parameter<bool>("read_only", false);
 }
 
