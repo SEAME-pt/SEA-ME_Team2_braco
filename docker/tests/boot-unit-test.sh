@@ -15,17 +15,22 @@ check() {    # check NAME: the exit status of the command before it
 }
 has() { grep -qxE "$2" <<<"$1"; }
 
-# clock_wait UNIT STATUS: run the unit's clock wait with a chronyc that exits with STATUS
+# clock_wait UNIT STATUS STRATUM: run the unit's clock wait, cut to 0.5 s, with a chronyc whose waitsync exits with
+# STATUS and whose tracking line says STRATUM
 clock_wait() {
-    printf '#!/bin/sh\nexit %s\n' "$2" >"$fake/chronyc"; chmod +x "$fake/chronyc"
-    PATH="$fake:$PATH" bash -c "$(sed -n 's/^ExecStartPre=//p' <<<"$1")" 2>&1
+    # shellcheck disable=SC2016  # $1 belongs to the fake chronyc
+    printf '#!/bin/sh\n[ "$1" = waitsync ] && exit %s\necho "REFID,server,%s,0"\n' "$2" "$3" >"$fake/chronyc"
+    chmod +x "$fake/chronyc"
+    (cd "$ROOT/docker" &&
+     PATH="$fake:$PATH" bash -c "$(sed -n 's/^ExecStartPre=//p' <<<"$1" | sed 's/timeout 60/timeout 0.5/')" 2>&1)
 }
 check_clock() {    # check_clock NAME UNIT
     local out
     has "$2" 'After=.*chrony\.service.*';                                         check "$1: ordered after chrony" $?
-    has "$2" 'ExecStartPre=.*timeout 60 chronyc waitsync .*';                     check "$1: waits for the clock, 60 s at most" $?
-    out=$(clock_wait "$2" 0) && [ -z "$out" ];                                    check "$1: clock synced: starts, no warning" $?
-    out=$(clock_wait "$2" 1) && [[ $out == "<4>clock not synced"* ]];             check "$1: clock not synced: warns and starts" $?
+    has "$2" 'ExecStartPre=.*timeout 60 systemd/wait-clock.sh .*';                check "$1: waits for the clock, 60 s at most" $?
+    out=$(clock_wait "$2" 0 4) && [ -z "$out" ];                                  check "$1: clock synced: starts, no warning" $?
+    out=$(clock_wait "$2" 1 0) && [[ $out == "<4>clock not synced"* ]];           check "$1: clock not synced: warns and starts" $?
+    out=$(clock_wait "$2" 0 11) && [[ $out == "<4>clock not synced"* ]];          check "$1: only the Jetson's own clock: warns and starts" $?
 }
 fake=$(mktemp -d)
 trap 'rm -rf "$fake"' EXIT
