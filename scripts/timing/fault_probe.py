@@ -279,7 +279,9 @@ def run_watch(node, args):
         print(f'{t:.6f} ' + ' '.join(f'{p:.6f}' for p in m.position[:6]), flush=True)
 
     def on_stopped(m):
-        if m.data and state['acted'] is not None:
+        # With an action, only the latch that follows it; without one (the cable cut, where
+        # arm_driver latches by itself), any latch: analyse keeps only one after the fault
+        if m.data and (state['acted'] is not None or not args.action):
             mark('stopped')
 
     latched = QoSProfile(
