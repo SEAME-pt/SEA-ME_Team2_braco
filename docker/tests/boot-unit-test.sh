@@ -2,6 +2,7 @@
 # Tests the braco.service that make boot-on installs (make lint): rendered by `make _unit` for the Jetson and the
 # Pi, without sudo or systemd. The Jetson starts `real` with compose.yml alone and parks before it stops; the Pi
 # starts `mission` with compose/rasp.yml (ROS 2 only over the cable) and never parks (no arm_driver there).
+# Both wait for the clock first: that line is also run here, with a fake chronyc.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -14,13 +15,30 @@ check() {    # check NAME: the exit status of the command before it
 }
 has() { grep -qxE "$2" <<<"$1"; }
 
+# clock_wait UNIT STATUS: run the unit's clock wait with a chronyc that exits with STATUS
+clock_wait() {
+    printf '#!/bin/sh\nexit %s\n' "$2" >"$fake/chronyc"; chmod +x "$fake/chronyc"
+    PATH="$fake:$PATH" bash -c "$(sed -n 's/^ExecStartPre=//p' <<<"$1")" 2>&1
+}
+check_clock() {    # check_clock NAME UNIT
+    local out
+    has "$2" 'After=.*chrony\.service.*';                                         check "$1: ordered after chrony" $?
+    has "$2" 'ExecStartPre=.*timeout 60 chronyc waitsync .*';                     check "$1: waits for the clock, 60 s at most" $?
+    out=$(clock_wait "$2" 0) && [ -z "$out" ];                                    check "$1: clock synced: starts, no warning" $?
+    out=$(clock_wait "$2" 1) && [[ $out == "<4>clock not synced"* ]];             check "$1: clock not synced: warns and starts" $?
+}
+fake=$(mktemp -d)
+trap 'rm -rf "$fake"' EXIT
+
 unit=$(render jetson)
+check_clock jetson "$unit"
 has "$unit" 'ExecStart=.* compose up -d real';                                     check "jetson: starts real" $?
 has "$unit" 'ExecStop=-.* compose exec -T real .* ros2 run braco_bringup park';    check "jetson: parks before it stops" $?
 has "$unit" 'ExecStop=.* compose stop real';                                       check "jetson: stops real" $?
 ! grep -q '@[A-Z]*@' <<<"$unit";                                                   check "jetson: every @...@ filled" $?
 
 unit=$(render rasp)
+check_clock rasp "$unit"
 files='-f compose.yml -f compose/rasp.yml'
 has "$unit" "ExecStart=.* compose $files up -d mission";                           check "rasp: starts mission over the cable" $?
 has "$unit" "ExecStop=.* compose $files stop mission";                             check "rasp: stops mission" $?
