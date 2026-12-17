@@ -8,9 +8,9 @@ only through ROS 2 topics, over the cable.
 
 Measured on 2026-12-03: Jetson Nano (Ubuntu 20.04 host, `real` container running, arm not moving), Raspberry Pi 5
 (16 GB, Debian 13), one team PC (Ubuntu 26.04), all on the school Wi-Fi; Jetson ↔ Pi cable at 100 Mb/s. The Pi's cable-only DDS profile was tested on 2026-12-04, same
-setup.
+setup. The boot order and the clock at boot were measured on 2026-12-16 ([Boot order](#boot-order)).
 
-**Contents:** [Layout](#layout) · [Cable link](#cable-link) · [Time sync](#time-sync) ·
+**Contents:** [Layout](#layout) · [Cable link](#cable-link) · [Time sync](#time-sync) · [Boot order](#boot-order) ·
 [ROS 2 across the machines](#ros-2-across-the-machines) · [Known gaps](#known-gaps)
 
 ## Layout
@@ -101,6 +101,15 @@ The Pi follows the Jetson's clock over the cable, so the time stamps of the two 
 
   The Debian pool stays in `chrony.conf` as a fallback if the cable is out. The Pi does not serve time.
 
+  In `/etc/chrony/chrony.conf`, `makestep 1 3` is changed to:
+
+  ```
+  makestep 1 -1
+  ```
+
+  The Pi then steps its clock at any time, not only in chrony's first 3 updates. Without it, when the Jetson gets the
+  right time only after the boot, the Pi would correct the difference by at most 1 s every 12 s: months or years.
+
 Installing chrony replaces `systemd-timesyncd` on both boards.
 
 Check on the Pi: `chronyc sources` marks `JETSON_CABLE_ADDR` with `^*` (selected); `chronyc tracking` shows the offset.
@@ -110,6 +119,40 @@ Check on the Pi: `chronyc sources` marks `JETSON_CABLE_ADDR` with `^*` (selected
 | Pi following the Jetson over the cable | ~10 µs | 57 µs | 11–21 µs |
 
 Well under 1 ms. This is chrony's own estimate, not an independent measurement.
+
+## Boot order
+
+Neither board keeps the time while it is off: each starts with an old date until chrony corrects it. So `braco.service`
+(`make boot-on`) starts the system container only after the clock is set:
+
+1. chrony, Docker and the network start.
+2. `braco.service` runs [wait-clock.sh](../../docker/systemd/wait-clock.sh), which waits until chrony is synced, with
+   less than 0.1 s left to correct and a stratum below 10.
+3. The container starts: `real` on the Jetson, `mission` on the Pi.
+
+**With no time source** the wait ends after 60 s. The container starts anyway, and the journal has a warning that the
+date may be wrong: `journalctl -b -u braco -p warning`.
+
+**Why the stratum:** because of `local stratum 10` the Jetson serves its own clock when it has no internet, and also in
+the seconds before its first sync. The Pi follows it and counts as synced, even to a wrong date. The Pi is then at
+stratum 11; with time from the internet it is at about 4. The Pi still follows the Jetson, so the two boards agree.
+
+Measured on 2026-12-16 on the Jetson Nano with the real arm and the Raspberry Pi 5: both boards powered off, unplugged
+and powered on together, cable connected. One boot per case; seconds since each board's own boot.
+
+| Case | Board | `braco.service` starts | Clock | Container started |
+|---|---|---|---|---|
+| Internet on both | Jetson | 23.7 s | right at 29.7 s (was 2.5 years behind) | 36.4 s, right date |
+| | Pi | 15.6 s | right at 15.4 s (was 13 days behind) | 17.2 s, right date |
+| No internet time on either | Jetson | 23.2 s | never set, warning at 83.3 s | 87.8 s, wrong date |
+| | Pi | 16.2 s | the Jetson's wrong date at 19.2 s, warning at 76.3 s | 77.7 s, same wrong date |
+
+"No internet time" was made by commenting out the `pool` lines of `chrony.conf` on both boards.
+
+**When the internet comes back after the boot**, both clocks jump to the right date. Same day and boards, with
+`braco.service` stopped and an NTP server added to the Jetson: the Pi followed the Jetson's jump 99 s later. In between,
+the two dates were 2.5 years apart. The jump was not tested with the system running: stop `braco` before the internet
+comes back, or restart it on both boards after.
 
 ## ROS 2 across the machines
 
@@ -190,6 +233,9 @@ for 640×480 MJPG at 15 fps, looking at the lit lab. One subscriber on each boar
 
 ## Known gaps
 
+- **Only the Jetson without internet at boot: the two dates differ.** The Pi takes the time from the internet and
+  rejects the Jetson's (`^x` in `chronyc sources`). Seen on 2026-12-16, 2.5 years apart. The warning is in the Jetson's
+  journal only. No arm motion was tried in this state.
 - **No DDS between a PC and the Pi.** Nothing on the Pi needs it today. When nodes on the Pi (MoveIt) must be seen from a
   PC (RViz), one of these is needed: a switch that puts the PC on the cable, or the Jetson routing between the Wi-Fi
   and the cable (IP forwarding, a firewall rule, and a route on each PC). Not decided yet: the options are compared in
