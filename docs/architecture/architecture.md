@@ -96,8 +96,8 @@ An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-c
 | `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage`, ≤ 15 fps, frame `camera_optical_frame` | `camera` (sim: Gazebo's wrist camera, `ros_gz_image`) | page, `locate_board.py` |
 | `/camera/camera_info` | `sensor_msgs/CameraInfo`, same header as each image; measured intrinsics ([camera.yaml](../../ros2_ws/src/braco_camera/config/camera.yaml)) | `camera` (sim: Gazebo, `ros_gz_bridge`) | `locate_board.py` (the board's corners); vision (planned) |
 | `/arm/take_control` | `braco_interfaces/TakeControl` | `arm_driver` | teleop, page, zero/idle/park, `move_to_pose` (`real:=true`) |
-| `/arm/power_on` | `std_srvs/Trigger` | `arm_driver` | teleop, page, zero/idle/park |
-| `/arm/release_servos` | `std_srvs/Trigger` | `arm_driver` | page, zero/idle/park |
+| `/arm/power_on` | `std_srvs/Trigger` | `arm_driver` | teleop, page, zero/idle/park, `measure_squares.py` |
+| `/arm/release_servos` | `std_srvs/Trigger` | `arm_driver` | page, zero/idle/park, `measure_squares.py` (moved by hand) |
 | `/arm/release_stop` | `std_srvs/Trigger` | `arm_driver` | page, `make resume` |
 | `/arm/set_gripper`, `/arm/set_read_only` | `std_srvs/SetBool` | `arm_driver` | clients, `temperature_monitor` |
 | `/arm/get_gripper` | `braco_interfaces/GetGripper`: 0 closed .. 100 open, read on request | `arm_driver` | `move_to_pose` (`real:=true`: the grasp check), page (every second while the arm is still), command line |

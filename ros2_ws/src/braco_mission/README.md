@@ -517,14 +517,19 @@ is) and `ghost_lift_m` to 2 mm: the hand-read corners were 16.3 mm under the rea
 ## Measure every square: measure_squares.py
 
 The corners give every square by interpolation, which assumes a flat table: ours is not quite, so the squares
-between the corners can be a few mm off. `scripts/measure_squares.py` takes each square on its own instead. It does
-not move the arm: for each square it names, put the `tcp` on the square's centre with the web page's joystick
-(fingers closed, tool pointing down, touching the board) and press Enter.
+between the corners can be a few mm off. `scripts/measure_squares.py` takes each square on its own instead. It never
+drives the arm: it frees the joints (`/arm/release_servos`) and the arm is moved by hand, so **hold the arm when it
+starts**, free joints fall. For each square it names, put the `tcp` on the square's centre (fingers closed, tool
+pointing down, touching the board) and press Enter: the joints lock where they are (`/arm/power_on`), it reads,
+and 1 s later frees them again. It leaves them locked when it ends, also on `q` or Ctrl-C. `--joystick` frees
+nothing: the `tcp` is then put on each square with the web page's joystick. The control stays free, so locking does
+not bring back an old target.
 
 ```bash
 ros2 run braco_mission measure_squares.py              # all 64, rank 8 (nearest the arm) first, back and forth
 ros2 run braco_mission measure_squares.py --missing    # the squares not yet measured
 ros2 run braco_mission measure_squares.py e4 d5        # these again
+ros2 run braco_mission measure_squares.py --joystick   # the joints stay locked: move with the joystick
 ```
 
 It reads `base_link` → `tcp` 10 times and keeps the median; if the readings spread more than 1 mm, the arm was
