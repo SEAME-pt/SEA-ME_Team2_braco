@@ -20,11 +20,15 @@ Measure the chessboard square by square: the tcp on each centre, written to ches
   ros2 run braco_mission measure_squares.py --missing       # only the squares not in the file
   ros2 run braco_mission measure_squares.py e4 d5           # only these (again)
 
-It does not move the arm. For each square it names, put the tcp on the square's centre (the
-joystick of the web page), fingers closed, tool pointing down, touching the board, and press
-Enter: it reads base_link -> tcp SAMPLES times and keeps the median. If the readings spread more
-than STILL_M, the arm was still moving: it reads again. Each square is written to `squares:` in
-chessboard.yaml at once, so a stop halfway loses nothing. s skips a square, q stops.
+It never drives the arm; it frees its joints so it is moved by hand. Hold the arm before it
+starts: the joints go free (/arm/release_servos) and fall without a hand on them. For each square
+it names, put the tcp on the square's centre, fingers closed, tool pointing down, touching the
+board, and press Enter: the joints lock where they are (/arm/power_on), it reads base_link -> tcp
+SAMPLES times and keeps the median, then frees them again RELEASE_WARN_S later. If the readings
+spread more than STILL_M, the arm was still moving: it reads again. Each square is written to
+`squares:` in chessboard.yaml at once, so a stop halfway loses nothing. s skips a square, q
+stops; at the end (or Ctrl-C) the joints are left locked. --joystick frees nothing: the tcp is
+put on each square with the web page's joystick.
 
 The squares are walked rank by rank, rank 8 (nearest the arm) first, back and forth along the
 files, so the tcp goes to the square beside. A square in `squares:` is used by chess_move as it
@@ -41,6 +45,8 @@ import sys
 SAMPLES = 10           # tf readings per square; the median is kept
 STILL_M = 0.001        # readings spread more than this: the arm was moving
 TIP_LIFT_M = 0.002     # ghost_lift_m once every square is measured where the real tip touches
+LOCK_SETTLE_S = 0.5    # after locking the joints, before reading
+RELEASE_WARN_S = 1.0   # after the reading is shown, before the joints go free again
 FILES = 'abcdefgh'
 
 
@@ -109,6 +115,21 @@ def read_tcp(node, tf, frame, samples=SAMPLES):
     return None
 
 
+def call_trigger(node, client, timeout_s=5.0):
+    """Call a std_srvs/Trigger client; return None on success, else why it failed."""
+    import rclpy
+    from std_srvs.srv import Trigger
+
+    if not client.wait_for_service(timeout_sec=timeout_s):
+        return '%s: no such service (is the arm (real) up?)' % client.srv_name
+    future = client.call_async(Trigger.Request())
+    rclpy.spin_until_future_complete(node, future, timeout_sec=timeout_s)
+    result = future.result()
+    if result is None:
+        return '%s: no answer' % client.srv_name
+    return None if result.success else '%s: %s' % (client.srv_name, result.message)
+
+
 def main():
     """Parse the command line, then measure the squares one by one."""
     import yaml
@@ -123,6 +144,8 @@ def main():
     parser.add_argument('--missing', action='store_true',
                         help='only the squares not yet in the file')
     parser.add_argument('--board', help='chessboard.yaml (default: the installed one)')
+    parser.add_argument('--joystick', action='store_true',
+                        help='never free the joints: move the tcp with the joystick')
     args = parser.parse_args(remove_ros_args(sys.argv)[1:])
     path = os.path.realpath(args.board or chess_move.default_board())   # the source file
     with open(path) as f:
@@ -143,22 +166,42 @@ def main():
         print('nothing to measure: all in %s' % path)
         return 0
 
+    import time
+
     import rclpy
+    from std_srvs.srv import Trigger
     from tf2_ros import Buffer, TransformListener
     rclpy.init()
     node = rclpy.create_node('measure_squares')
     tf = Buffer()
     TransformListener(tf, node)
+    lock = node.create_client(Trigger, '/arm/power_on')
+    free = node.create_client(Trigger, '/arm/release_servos')
+    hand = not args.joystick
     print('%d squares, into %s. Tcp on the centre, closed, pointing down, touching the board.'
           % (len(todo), path))
     done = 0
     try:
+        if hand:
+            if input('Hold the arm: its joints go free. Enter when you hold it (q: stop): ') \
+                    .strip().lower() == 'q':
+                return 1
+            why = call_trigger(node, free)
+            if why:
+                print(why)
+                return 1
         for i, name in enumerate(todo):
             while True:
                 answer = input('[%d/%d] %s: Enter to read, s skip, q stop: '
                                % (i + 1, len(todo), name)).strip().lower()
                 if answer in ('s', 'q'):
                     break
+                if hand:
+                    why = call_trigger(node, lock)
+                    if why:
+                        print('  ' + why)
+                        continue
+                    time.sleep(LOCK_SETTLE_S)
                 readings = read_tcp(node, tf, board['frame'])
                 if readings is None:
                     print('  no tf %s -> tcp: is the arm (real) up?' % board['frame'])
@@ -177,6 +220,12 @@ def main():
                     f.write(write_square(text, name, p, order))
                 board['squares'][name] = p
                 done += 1
+                if hand and i + 1 < len(todo):
+                    print('  hold the arm: free in %g s' % RELEASE_WARN_S)
+                    time.sleep(RELEASE_WARN_S)
+                    why = call_trigger(node, free)
+                    if why:
+                        print('  ' + why)
                 break
             if answer == 'q':
                 break
@@ -186,6 +235,9 @@ def main():
                                   % (len(left), ' '.join(left))))
         return 0
     finally:
+        if hand:
+            why = call_trigger(node, lock)   # never leave the arm free to fall
+            print('joints locked' if why is None else 'joints NOT locked: ' + why)
         node.destroy_node()
         rclpy.try_shutdown()
 
