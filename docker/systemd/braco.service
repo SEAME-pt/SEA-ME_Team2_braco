@@ -7,22 +7,26 @@
 # On the Jetson it never zeroes the arm, but parks it before the container stops: the servos have their own supply,
 # so a stopped arm_driver leaves them on, holding the pose, with no temperature watch. A failed park (STOP latched,
 # no arm_driver) does not block the stop ("-"). The same park as `make down`. The Pi has no park line.
+# Neither board keeps the time while it is off, so before the container wait-clock.sh waits for chrony to set it:
+# After=chrony.service is only the order (chrony started is not chrony synced). With no time source it gives up after
+# 60 s and starts anyway, with a warning in the journal ("<4>" is its level).
 
 [Unit]
 Description=SEA:ME arm system (@SYSTEM@ container)
 Requires=docker.service
-After=docker.service network-online.target
+After=docker.service network-online.target chrony.service
 Wants=network-online.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=@WORKDIR@
+ExecStartPre=/bin/sh -c 'timeout 60 systemd/wait-clock.sh || echo "<4>clock not synced by chrony: starting anyway, the date may be wrong"'
 ExecStart=@DOCKER@ compose @FILES@ up -d @SYSTEM@
 @PARK@ExecStop=-@DOCKER@ compose @FILES@ exec -T @SYSTEM@ ros_entrypoint.sh timeout 90 ros2 run braco_bringup park
 ExecStop=@DOCKER@ compose @FILES@ stop @SYSTEM@
 ExecStop=@DOCKER@ compose @FILES@ rm --force @SYSTEM@
-TimeoutStartSec=120
+TimeoutStartSec=180
 TimeoutStopSec=150
 
 [Install]

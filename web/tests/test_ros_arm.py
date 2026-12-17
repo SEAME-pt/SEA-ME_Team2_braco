@@ -57,6 +57,7 @@ class FakeBridge:
         self.error = 'fake bridge'
         self.calls = []
         self.fail = set()
+        self.gripper = 98  # what /arm/get_gripper reads
         self.owner = ''
 
     def start(self):
@@ -70,7 +71,8 @@ class FakeBridge:
             return self._take_control(request)
         self.calls.append((client, getattr(request, 'data', None)))
         ok = client not in self.fail
-        return FakeMsg(success=ok, message='' if ok else client + ' refused')
+        message = '' if ok else client + ' refused'
+        return FakeMsg(success=ok, message=message, value=self.gripper if ok else 0)
 
     def _take_control(self, req):
         self.calls.append(('take_control', 'release' if req.release else 'take'))
@@ -123,6 +125,7 @@ def ros_arm():
         'SetBool': FakeSrv,
         'Trigger': FakeSrv,
         'TakeControl': FakeSrv,
+        'GetGripper': FakeSrv,
     }
     source._cmd_pub = FakePublisher()
     source._led_pub = FakePublisher()
@@ -132,6 +135,7 @@ def ros_arm():
             'power_on',
             'release_servos',
             'set_gripper',
+            'get_gripper',
             'set_read_only',
             'take_control',
             'release_stop',
@@ -178,6 +182,46 @@ def test_joint_states_become_degrees_in_joint_order(ros_arm):
     assert s['angles'] == [1, 2, 3, 4, 5, 6]
     assert len(s['coords']) == 6
     assert 'gripper' in s['capabilities'] and 'rest' in s['capabilities']
+
+
+def gripper_reads(source):
+    return [c for c in source.bridge.calls if c[0] == 'get_gripper']
+
+
+def test_gripper_is_read_while_the_arm_is_still(ros_arm):
+    ros_arm._update(connected=True, moving=False)
+    ros_arm._read_gripper()
+    assert ros_arm.snapshot()['gripper_open'] == 98
+    ros_arm.bridge.gripper = 1
+    ros_arm._read_gripper()  # too soon after the last one
+    assert len(gripper_reads(ros_arm)) == 1
+    ros_arm._last_gripper -= arm.ROS_GRIPPER_PERIOD
+    ros_arm._read_gripper()
+    assert ros_arm.snapshot()['gripper_open'] == 1
+
+
+@pytest.mark.parametrize('state', [{'moving': True}, {'connected': False}])
+def test_gripper_is_not_read_while_the_arm_moves_or_is_gone(ros_arm, state):
+    """A read keeps the serial port: a STOP would wait for it."""
+    ros_arm._update(**dict({'connected': True, 'moving': False}, **state))
+    ros_arm._read_gripper()
+    assert gripper_reads(ros_arm) == []
+
+
+def test_failed_gripper_read_keeps_the_last_value(ros_arm):
+    ros_arm._update(connected=True, moving=False, gripper_open=60.0)
+    ros_arm.bridge.fail.add('get_gripper')
+    ros_arm._read_gripper()
+    assert len(gripper_reads(ros_arm)) == 1
+    assert ros_arm.snapshot()['gripper_open'] == 60.0
+
+    def no_service(*_args, **_kwargs):
+        raise RuntimeError('service /arm/get_gripper is not available')
+
+    ros_arm.bridge.call = no_service
+    ros_arm._last_gripper = 0.0
+    ros_arm._read_gripper()
+    assert ros_arm.snapshot()['gripper_open'] == 60.0
 
 
 def diagnostics(levels):
@@ -504,6 +548,18 @@ def test_park_pose_matches_park_py():
 
 
 # ---- mock arm extras ----------------------------------------------------------------------
+
+
+def test_mock_gripper_closes_gradually():
+    mock = arm.MockArm()
+    mock.start()
+    try:
+        assert mock.snapshot()['gripper_open'] == 100
+        mock.set_gripper(True)
+        assert wait_for(lambda: 0 < mock.snapshot()['gripper_open'] < 100)
+        assert wait_for(lambda: mock.snapshot()['gripper_open'] == 0)
+    finally:
+        mock.close()
 
 
 def test_mock_rest_gripper_led():

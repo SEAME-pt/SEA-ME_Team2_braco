@@ -175,6 +175,7 @@ export function render(root) {
     (s.coords || []).forEach((v, i) => { coordCells[i].textContent = fmt(v); });
 
     arm3d?.setAngles(s.angles);
+    arm3d?.setGripper(s.gripper_open);
   }));
 
   return () => {
