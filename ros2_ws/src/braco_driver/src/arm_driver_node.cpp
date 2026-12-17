@@ -443,6 +443,14 @@ void ArmDriver::onTakeControl(const TakeControl::Request & req, TakeControl::Res
       res.success = false;
       res.owner = control_.owner();
       res.message = std::string("take control") + (!active_ ? INACTIVE : LATCHED);
+    } else if (!req.release && piSilent(req.source, std::chrono::steady_clock::now())) {
+      // Even force: a client on the Pi that the Jetson does not hear could not stop the arm
+      res.success = false;
+      res.owner = control_.owner();
+      res.message = "take control refused: no heartbeat from the Pi for " +
+        std::to_string(
+        std::chrono::duration_cast<std::chrono::milliseconds>(heartbeat_timeout_).count()) +
+        " ms (is link_heartbeat running? the Pi-Jetson cable?)";
     } else if (req.release) {
       res.success = control_.release(req.source) || control_.owner().empty();
       res.owner = control_.owner();
@@ -811,15 +819,19 @@ void ArmDriver::checkWatchdog()
   }
 }
 
+bool ArmDriver::piSilent(
+  const std::string & source, std::chrono::steady_clock::time_point now) const
+{
+  if (heartbeat_timeout_ <= std::chrono::steady_clock::duration::zero()) {return false;}
+  return (source == "web" || source == "mission") && now - last_heartbeat_ > heartbeat_timeout_;
+}
+
 void ArmDriver::checkHeartbeat()
 {
-  if (heartbeat_timeout_ <= std::chrono::steady_clock::duration::zero()) {return;}
   bool expired = false;
   {
     std::lock_guard<std::mutex> lock(state_mutex_);
-    const std::string owner = control_.owner();
-    expired = moving_ && (owner == "web" || owner == "mission") &&
-      std::chrono::steady_clock::now() - last_heartbeat_ > heartbeat_timeout_;
+    expired = moving_ && piSilent(control_.owner(), std::chrono::steady_clock::now());
   }
   if (!expired) {return;}
   // Outside the lock: latchStop takes state_mutex_ too. It frees the control, so the owner is

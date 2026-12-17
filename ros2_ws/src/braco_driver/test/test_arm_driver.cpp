@@ -798,7 +798,7 @@ TEST_F(ArmDriverTest, HeartbeatLossMidMoveLatchesAStopOnce)
   start({rclcpp::Parameter("heartbeat_timeout_ms", 150),
       rclcpp::Parameter("command_timeout_ms", 60000)});
   startHeartbeats();
-  ASSERT_TRUE(take("web")->success);
+  ASSERT_TRUE(waitUntil([this] {return take("web")->success;}));   // once the first one came
   sendJoints("web", {target(1, 5)});
   ASSERT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 1;}));
   std::this_thread::sleep_for(500ms);
@@ -812,15 +812,22 @@ TEST_F(ArmDriverTest, HeartbeatLossMidMoveLatchesAStopOnce)
   EXPECT_EQ(frames(protocol::STOP), 1u);   // once: the latch freed the control
 }
 
-TEST_F(ArmDriverTest, NoHeartbeatYetLatchesAStopWhenMissionMoves)
+TEST_F(ArmDriverTest, NoHeartbeatRefusesThePiClientsTheControl)
 {
-  start({rclcpp::Parameter("heartbeat_timeout_ms", 150),
-      rclcpp::Parameter("command_timeout_ms", 60000)});
-  ASSERT_TRUE(take("mission")->success);
-  sendJoints("mission", {target(1, 5)});
-  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 1;}));
-  EXPECT_TRUE(waitUntil([this] {return frames(protocol::STOP) == 1;}));
-  EXPECT_TRUE(waitUntil([this] {return lastStopped() == 1;}));
+  // The Pi is not heard: web and mission could not stop the arm, so they do not get it
+  start({rclcpp::Parameter("heartbeat_timeout_ms", 150)});
+  auto web = take("web");
+  ASSERT_TRUE(web);
+  EXPECT_FALSE(web->success);
+  EXPECT_NE(web->message.find("no heartbeat from the Pi"), std::string::npos) << web->message;
+  EXPECT_FALSE(take("mission", true)->success) << "force must not get past it";
+  EXPECT_TRUE(waitUntil([this] {return lastOwner().empty();}));
+  EXPECT_TRUE(take("joystick")->success) << "the joystick works without the Pi";
+  ASSERT_TRUE(take("joystick", false, true)->success);
+
+  startHeartbeats();   // the cable back: the Pi's clients get the control again
+  EXPECT_TRUE(waitUntil([this] {return take("mission")->success;}));
+  EXPECT_EQ(frames(protocol::STOP), 0u);
 }
 
 TEST_F(ArmDriverTest, HeartbeatLossDoesNotStopTheJoystick)
@@ -840,7 +847,9 @@ TEST_F(ArmDriverTest, HeartbeatLossDoesNotStopAnIdleArm)
 {
   // The Pi rebooted or the cable pulled with the arm still: nothing to stop, no latch to release
   start({rclcpp::Parameter("heartbeat_timeout_ms", 150)});
-  ASSERT_TRUE(take("web")->success);
+  startHeartbeats();
+  ASSERT_TRUE(waitUntil([this] {return take("web")->success;}));
+  stopHeartbeats();
   std::this_thread::sleep_for(600ms);
   EXPECT_EQ(frames(protocol::STOP), 0u);
   EXPECT_NE(lastStopped(), 1);

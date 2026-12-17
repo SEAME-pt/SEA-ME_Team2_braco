@@ -125,7 +125,7 @@ Details: [ADR-0002](../decisions/ADR-0002-unique-control.md) (owner), [ADR-0003]
 | STOP | always, from anyone; latches and frees the control until `/arm/release_stop` (from 3 s after it) |
 | HALT | routine stop, from anyone; no latch, the owner keeps the control |
 | Serial link lost | no valid angles for 1 s latches a STOP; `/arm/release_stop` refused until they are back |
-| Pi link lost | the arm moving for `web` or `mission` and no `/arm/heartbeat` for 150 ms latches a STOP; idle, or moving for `joystick` or `script`, nothing happens |
+| Pi link lost | the arm moving for `web` or `mission` and no `/arm/heartbeat` for 150 ms latches a STOP; meanwhile `take_control` from `web` or `mission` is refused, even with `force`. Idle, or for `joystick` or `script`, nothing happens |
 | Lose | `release`, forced away, 5 s without motion, or a STOP |
 
 | Client | Takes | Releases |

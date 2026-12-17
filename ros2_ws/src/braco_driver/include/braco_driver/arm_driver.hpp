@@ -200,6 +200,10 @@ private:
   // The arm moves for web or mission (they run on the Pi) and no arm/heartbeat came for
   // heartbeat_timeout_ms: the link to the Pi is taken as lost and a STOP latches
   void checkHeartbeat();
+  // Under state_mutex_: `source` runs on the Pi (web, mission) and no arm/heartbeat came for
+  // heartbeat_timeout_ms. False while the check is off (0). take_control refuses such a client
+  // and checkHeartbeat latches a STOP while it moves the arm
+  bool piSilent(const std::string & source, std::chrono::steady_clock::time_point now) const;
   // No valid angles for feedback_timeout_s: the serial link is taken as lost and a STOP latches.
   // Runs on every pass of the serial loop, also after a serial error
   void checkFeedback();
