@@ -160,8 +160,10 @@ Measured, the compressed stream uses about 7% of the 100 Mb/s cable
 - Camera on the Pi, 2026-12-09: no frame lost, about 7.3 Mb/s, and `/joint_states` on the Pi unchanged while it
   streams ([network.md](../hardware/network.md#camera-over-the-cable))
 - Follow-up, not checked yet: a browser on a PC drives `braco_web` on the Pi over the Wi-Fi
-- Follow-up, not checked yet: `make up` on both boards in either order, `braco.service` (`make boot-on`) at boot on
-  both, and a first MoveIt goal from the Pi's `mission` on the real arm
+- `braco.service` (`make boot-on`) at boot on both boards, 2026-12-16: it starts with the right date, and without
+  internet time after a 60 s wait ([network.md](../hardware/network.md#boot-order))
+- Follow-up, not checked yet: `make up` on both boards in either order, and a first MoveIt goal from the Pi's `mission`
+  on the real arm
 
 ## Links
 

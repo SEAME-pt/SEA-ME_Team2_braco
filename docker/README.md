@@ -45,6 +45,7 @@ Last checked against the code: **2026-12-11**.
 | `docker/tests/boot-unit-test.sh` | Tests the `braco.service` that `make boot-on` installs on the Jetson and the Pi (run by `make lint`) |
 | `docker/tests/domain-check.sh`, `domain_check.py` | Before MoveIt: right domain, exactly one arm. `make domain-check [TARGET=sim]`, or in the MoveIt shell: `bash /opt/seame/tests/domain-check.sh --target real\|sim` |
 | `docker/systemd/braco.service` | Starts the system at boot (`make boot-on`): `real` on the Jetson (parks before it stops), `mission` on the Raspberry Pi |
+| `docker/systemd/wait-clock.sh` | What `braco.service` runs first: waits until chrony has set the clock ([boot order](../docs/hardware/network.md#boot-order)) |
 | `ros2_ws/` | The workspace, mounted at `/ws` in every container (`src/` = packages, `bags/` = recordings) |
 
 - `make` creates `ros2_ws/src` and `ros2_ws/bags` **as your user**. If Docker created them, they would belong to root
@@ -131,7 +132,8 @@ docker compose exec dev bash            # ROS ready
   10 s and no time limit, then runs the domain check. `make up` waits for `move_group` (`UP_TIMEOUT`), and if it
   times out asks whether the Jetson is up. If `move_group` or `move_to_pose` exits, `mission` stops.
 - **At boot:** `make boot-on` installs `braco.service` for `mission`, with `compose/rasp.yml`. It never parks: the
-  arm commands stay on the Jetson.
+  arm commands stay on the Jetson. As on the Jetson, it first waits for the clock, 60 s at most
+  ([boot order](../docs/hardware/network.md#boot-order)).
 - **The only MoveIt on the real arm:** `make moveit` refuses on every machine, so no second `move_group` sends goals
   to `arm_controller`.
 - **It is detected:** arm64 and "Raspberry Pi" in `/proc/device-tree/model` give `ROLE=rasp`, so `make setup` offers
