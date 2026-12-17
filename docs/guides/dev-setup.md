@@ -48,6 +48,7 @@ Everything runs in Docker, so you only install Docker, `make` and `git`. You run
    Log out and back in.
 2. **Clone the repo:** the same `git clone` and `cd` as on the PC.
 3. **Prepare the machine:** `make setup` → type **`jetson`**.
+   - It asks for the `sudo` password once, to turn `RemoveIPC` off ([why](../../docker/README.md#11-jetson-host)).
    - Fix the `[warn]` lines too: a desktop running, power mode not MAXN, no swap. They slow the Jetson down.
 4. **Get the image**, one of:
    - on the Jetson: `make image` (slow);

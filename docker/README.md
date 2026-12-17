@@ -43,9 +43,11 @@ Last checked against the code: **2026-12-11**.
 | `docker/tests/talker-listener.sh` | The ROS 2 network test (mounted read-only in `dev`) |
 | `docker/tests/team-domain-test.sh` | Tests `team-domain.sh` (run by `make lint`) |
 | `docker/tests/boot-unit-test.sh` | Tests the `braco.service` that `make boot-on` installs on the Jetson and the Pi (run by `make lint`) |
+| `docker/tests/remove-ipc-test.sh` | Tests the `RemoveIPC` part of `make setup` and `make doctor` (run by `make lint`) |
 | `docker/tests/domain-check.sh`, `domain_check.py` | Before MoveIt: right domain, exactly one arm. `make domain-check [TARGET=sim]`, or in the MoveIt shell: `bash /opt/seame/tests/domain-check.sh --target real\|sim` |
 | `docker/systemd/braco.service` | Starts the system at boot (`make boot-on`): `real` on the Jetson (parks before it stops), `mission` on the Raspberry Pi |
 | `docker/systemd/wait-clock.sh` | What `braco.service` runs first: waits until chrony has set the clock ([boot order](../docs/hardware/network.md#boot-order)) |
+| `docker/systemd/logind-braco.conf` | Turns `RemoveIPC` off in the Jetson's `systemd-logind` (`make setup`): [section 11](#11-jetson-host) |
 | `ros2_ws/` | The workspace, mounted at `/ws` in every container (`src/` = packages, `bags/` = recordings) |
 
 - `make` creates `ros2_ws/src` and `ros2_ws/bags` **as your user**. If Docker created them, they would belong to root
@@ -287,6 +289,14 @@ joystick, the camera and the LCD.
   - `Operation not permitted` errors: Docker (or `libseccomp2`) is too old. Update it.
 - **Building on the Jetson needs** Docker 24+ and Compose 2.20+. Otherwise build on the PC and copy it:
   `make jetson-image NANO=user@<jetson-ip>`.
+- **`RemoveIPC` must be off.** By default `systemd-logind` deletes a user's files in `/dev/shm` when that user's last
+  session ends. `real` runs with the same uid and shares `/dev/shm` (`ipc: host`), so after the last SSH session closed
+  its nodes stopped receiving each other's topics: the park failed with `arm_driver not available after 10 s` and
+  `temperature_monitor` got no readings, until `real` was restarted (seen on the Jetson on 2026-12-17).
+  - `make setup` installs [logind-braco.conf](systemd/logind-braco.conf) (needs `sudo`); `make doctor` warns while it
+    is on.
+  - A Jetson set up before this: run `make setup` once. If the nodes already lost each other, also
+    `PARK=0 make restart` (the park cannot run: watch the arm).
 
 ## 12. Module 2 (TensorRT)
 
