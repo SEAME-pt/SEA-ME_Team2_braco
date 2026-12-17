@@ -104,6 +104,7 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_run_goal_set test/test_run_goal_set.py)
   ament_add_pytest_test(test_chess_move test/test_chess_move.py)
   ament_add_pytest_test(test_locate_board test/test_locate_board.py)
+  ament_add_pytest_test(test_measure_squares test/test_measure_squares.py)
 endif()
 
 ament_package()

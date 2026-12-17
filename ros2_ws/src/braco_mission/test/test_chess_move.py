@@ -97,12 +97,29 @@ def test_the_matrix_is_file_then_rank():
     assert close(m[4][3], chess_move.square_centre(board(), 'e4'))
 
 
+def test_a_measured_square_is_used_as_it_is():
+    b = board(squares={'e4': [0.3, 0.01, -0.04]}, offset_m=[0.004, 0.0, 0.0])
+    assert close(chess_move.square_centre(b, 'e4'), [0.3, 0.01, -0.04])
+    assert close(chess_move.square_centre(b, (4, 3)), [0.3, 0.01, -0.04])
+    expected = synthetic(3, 3)   # a square not measured: the corners, plus offset_m
+    expected[0] += 0.004
+    assert close(chess_move.square_centre(b, 'd4'), expected)
+    assert close(chess_move.matrix(b)[4][3], [0.3, 0.01, -0.04])
+
+
+@pytest.mark.parametrize('bad', [{'e9': [0.0, 0.0, 0.0]}, {'e4': [0.0, 0.0]}, ['e4']])
+def test_bad_measured_squares_are_rejected(bad):
+    with pytest.raises(ValueError):
+        board(squares=bad)
+
+
 def test_the_package_board_meets_its_check_squares():
     with open(BOARD) as f:
         data = yaml.safe_load(f)
     b = chess_move.parse_board(data)
     assert b['frame'] == 'base_link'
     b['offset'] = [0.0, 0.0, 0.0]   # the checks were measured with the corners
+    b['squares'] = {}               # and are the corners' check, not the squares measured
     for name, measured in data['checks'].items():
         x, y, _ = chess_move.square_centre(b, name)
         assert math.hypot(measured[0] - x, measured[1] - y) < 0.005, name
