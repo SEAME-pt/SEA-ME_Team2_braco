@@ -24,7 +24,7 @@ has "$out" 'sudo install .*docker/systemd/logind-braco.conf /etc/systemd/logind.
 check "setup, RemoveIPC on: installs the file" $?
 has "$out" 'sudo systemctl kill -s HUP systemd-logind';              check "setup, RemoveIPC on: logind reads it again" $?
 out=$(run 'echo b false' _logind)
-[ -z "$out" ];                                                       check "setup, RemoveIPC off: changes nothing" $?
+! has "$out" .;                                                      check "setup, RemoveIPC off: changes nothing" $?
 
 # The other checks of doctor depend on this machine: only the RemoveIPC line matters here
 out=$(run 'echo b false' doctor)
