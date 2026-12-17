@@ -55,6 +55,12 @@ checks:
   e5: [0.1743, 0.0102, -0.0507]
   b7: [0.1170, -0.0703, -0.0499]
 
+# The tcp on each square's centre, measured one by one (scripts/measure_squares.py): fingers
+# closed, tool pointing down, touching the board, the camera plate on the wrist as in the model.
+# A square here is used as it is, in place of the corners and offset_m above: the table is not
+# quite flat, so the corners alone are a few mm off over the board.
+squares:
+
 # --ghost: the low point this far above the grasp height; null: chess_move's GHOST_LIFT_M (18 mm),
 # which makes up for the corners above, read without the camera plate. locate_board.py --write
 # sets it to 2 mm with the corners it finds: they are where the real tip touches the board.

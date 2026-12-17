@@ -201,11 +201,13 @@ def parse_board(data):
     offset = data.get('offset_m')
     place_offset = data.get('place_offset_m')
     place_fix = data.get('place_fix_m') or {}
+    squares = data.get('squares') or {}
     lift = data.get('ghost_lift_m')
-    if not isinstance(place_fix, dict):
-        raise ValueError('place_fix_m: needs square: [x, y, z]')
-    for square in place_fix:
-        parse_square(str(square))
+    for key, value in (('place_fix_m', place_fix), ('squares', squares)):
+        if not isinstance(value, dict):
+            raise ValueError('%s: needs square: [x, y, z]' % key)
+        for square in value:
+            parse_square(str(square))
     return {
         'frame': str(data['frame']),
         'corners': {k: _point(v, 'corners.' + k) for k, v in corners.items()},
@@ -218,14 +220,22 @@ def parse_board(data):
         'place_offset': [0.0, 0.0, 0.0] if place_offset is None
         else _point(place_offset, 'place_offset_m'),
         'place_fix': {str(k): _point(v, 'place_fix_m.%s' % k) for k, v in place_fix.items()},
+        'squares': {str(k): _point(v, 'squares.%s' % k) for k, v in squares.items()},
         'ghost_lift_m': None if lift is None else _positive(lift, 'ghost_lift_m'),
     }
 
 
 def square_centre(board, square):
-    """Return [x, y, z] of a square's centre (a name or (file, rank)), where the tcp touches it."""
+    """
+    Return [x, y, z] of a square's centre (a name or (file, rank)), where the tcp touches it.
+
+    A square measured on its own (`squares`) is taken as it is: offset_m is not added, it was
+    measured where the board is. The others come from the 4 corners, bilinear, plus offset_m.
+    """
     file, rank = parse_square(square) if isinstance(square, str) else square
-    square_name(file, rank)   # range check of an index
+    name = square_name(file, rank)   # range check of an index
+    if name in board.get('squares', {}):
+        return list(board['squares'][name])
     u, v = file / 7.0, rank / 7.0   # the corner squares' centres are at 0 and 7
     c = board['corners']
     offset = board.get('offset', [0.0, 0.0, 0.0])
