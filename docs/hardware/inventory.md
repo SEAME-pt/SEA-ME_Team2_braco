@@ -29,3 +29,11 @@ The parts braco received, with photos, the arm's serial number and its firmware 
 - 1 Clamp: <br><img src="https://drive.google.com/thumbnail?id=1rRcf5_IZUFzcOsgxeNxTbWf5blCRBw8i&sz=w1000" width="260"></br>
 - 1 Hex key: <br><img src="https://drive.google.com/thumbnail?id=1TnYxUlDumaaVGE4uhuCez9VIJegOiyBe&sz=w1000" width="260"></br>
 - Assortment of LEGO-standard connectors
+
+## Raspberry Pi 5
+Board details, mounting, power and cabling: [raspberry-pi.md](raspberry-pi.md).
+- 1 Raspberry Pi 5 Model B, 16 GB: <br><img src="https://drive.google.com/thumbnail?id=1NGNsTOsD5yQlvOZ-Of36FsNbFXvqM6NF&sz=w1000" width="260"> <img src="https://drive.google.com/thumbnail?id=1AQFpudQXBoOvYt02pxeT7_wxAbqIF9w5&sz=w1000" width="260"></br>
+- 1 microSD card (117 GB usable)
+- 1 Ethernet patch cable, Raspberry Pi ↔ Jetson: <br><img src="https://drive.google.com/thumbnail?id=1iPngV5OdGdkqRFszlOokZy9o-ZeRUQ8L&sz=w1000" width="260"></br>
+- 1 Power supply, official Raspberry Pi 27 W USB-C (5.1 V / 5 A): <br><img src="https://drive.google.com/thumbnail?id=1n-PETbVyNDH-7SrWP3-9cIV1ybp8VH-3&sz=w1000" width="260"></br>
+- 1 Case, 3D-printed to fit the Raspberry Pi 5: <br><img src="https://drive.google.com/thumbnail?id=1e6xdjKWoKIw2oVrkuIBjsCmF6-gGEhv5&sz=w1000" width="260"> <img src="https://drive.google.com/thumbnail?id=1XAC9Z3f_CP1bbovk8Imfm7eqS-TMGhbo&sz=w1000" width="260"></br>

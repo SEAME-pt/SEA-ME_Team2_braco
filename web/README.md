@@ -7,7 +7,7 @@ is in sync**: who is online, who controls the arm, what each person did, and the
 | Page | What it shows | Where it comes from |
 |---|---|---|
 | **Home** | arm summary, who is on the page, ROS 2 node health, activity log, current sprint, shortcuts | the other pages |
-| **Arm** | 3D model, angles with soft/firmware limits, temperatures, the camera, cartesian pose, 60 s history, activity, protocol table, limits and factory PID | `/ws` + `js/specs.js` + `/api/camera/stream` |
+| **Arm** | 3D model with the gripper as it is, angles with soft/firmware limits, temperatures, the camera, cartesian pose, 60 s history, activity, protocol table, limits and factory PID | `/ws` + `/model` + `js/specs.js` + `/api/camera/stream` |
 | **Control** | moves the arm joint by joint: STOP, Park, Zero, wake up, shared speed, per-joint sliders, gripper, LED, rest mode, with the camera beside them; activity | `/ws` + `/api/camera/stream` |
 | **Pick & place** | the arm seen from above with its reach (tool pointing down), the pick and the place chosen by clicking or dragging on the map, a `/pick_and_place` goal for braco_mission and its stages and result | `/ws` (`mission`) + `js/kinematics.js` |
 | **ROS 2** | *Health*: arm_driver / temperature_monitor / joystick_teleop up or missing, driver services, `/diagnostics`. *Graph*: every node, topic (with live echo and rate), service and action | the web server's ROS 2 node |
@@ -51,6 +51,26 @@ is in sync**: who is online, who controls the arm, what each person did, and the
   everybody; releasing the lease cancels it too. braco_mission moves at its own `velocity_scaling`, not the page's speed.
 - **Activity log**: commands, STOPs, failures, control changes, joins and leaves, for everybody (Home and Arm pages).
   Other people's actions also pop up as toasts.
+
+## The 3D arm
+
+The Arm page draws [`braco_description`](../ros2_ws/src/braco_description/README.md)'s model, the same URDF and meshes as
+RViz and Gazebo, with the camera and the gripper. Not the lab bench: the floor is the table surface.
+
+- `js/arm-model.js` reads `urdf/braco.urdf` and the meshes from `/model`. It knows only what our URDF uses (fixed,
+  revolute and mimic joints, one COLLADA mesh per visual) and throws on anything else.
+- `js/arm3d.js` is the view: joint rings and labels, trail of the tool tip, camera.
+- **The fingers follow the gripper** (`gripper_open` in the telemetry, 0 closed to 100 open) and are drawn open while it
+  is unknown. Gazebo gives it in `/joint_states`. On the real arm the server asks `/arm/get_gripper` every second, only
+  while the arm is still: a read keeps the serial port, and a STOP would wait for it. So there the fingers can be about
+  1 s late, and do not change during a move.
+- **Checked against RViz** on 2026-12-15 (PC, Gazebo simulation, gripper closed, same camera in both): at zero,
+  `[0, 0, 0, 40, 0, 0]` and park the two silhouettes fit best with no shift, to the pixel, in the 3D and front views.
+- **Checked on the real arm** on 2026-12-15 (page on a PC, Wi-Fi): the empty gripper opened and closed by another page
+  read 99 and 0, and the fingers on the page matched it.
+- **Load time**, 2026-12-15, page served by the Raspberry Pi 5 (mock data) to Chrome on a PC over the lab Wi-Fi, 5 loads
+  each, from opening the Arm page to the arm drawn: first visit 1.2 to 2.2 s (6.45 MB of model), reload 0.9 to 1.8 s
+  (0.01 MB). Not measured on a phone.
 
 Presence and the lease live in the server's memory: run **one** uvicorn process (`--workers 1`, the default).
 
@@ -108,6 +128,10 @@ No arm, no ROS and no network needed:
 - `tests/test_session.py`: the hub with a fake clock: one operator, commands locked for the others, STOP for
   everybody, one command at a time, idle expiry, reload vs closing the page, activity log; with a fake driver
   control: taking asks it, refused while the joystick has it, kept alive every tick, lost when forced away.
+- `tests/test_server.py` also covers the 3D model's files: every mesh and texture the URDF names is served, compressed
+  once, not sent again on a reload, and nothing else of the package is served.
+- `tests/test_server.py` and `tests/test_ros_arm.py` also cover the gripper's opening: from Gazebo's joint, from
+  `/arm/get_gripper` only while the arm is still, kept when a read fails.
 - `tests/test_server.py` also covers the camera with fake frames: online/offline, rate, staleness, snapshot and
   the MJPEG stream.
 - `tests/test_mission.py`: the goal check, the mock's stages and cancel, `PickPlace` against a fake action client
@@ -150,8 +174,10 @@ web/
   server/ros_health.py  arm nodes and /diagnostics
   server/ros_graph.py   read-only graph explorer and topic echo
   server/camera.py      the camera node's JPEG frames as an MJPEG stream
+  server/model.py       the arm's URDF and meshes from braco_description, compressed once each
   server/docs.py        finds, groups and reads every Markdown file in the repository
   server/github.py      milestones, SPRINT issues and sub-issues
+  static/js/arm3d.js    the 3D arm; static/js/arm-model.js reads its URDF and meshes
   static/               plain HTML/CSS/JS, no build (three.js, marked and highlight.js from a CDN)
 ```
 
@@ -178,6 +204,7 @@ runs **409**.
 | `POST /api/pick_place/cancel` | stop the running goal, **operator only** |
 | `POST /api/rest` `{on}` · `/api/gripper` `{closed}` · `/api/led` `{r, g, b}` | rest mode, gripper, Atom LED (ROS and mock sources) |
 | `GET /api/ros/health` · `/graph` | the ROS 2 panels |
+| `GET /model/{path}` | the arm's 3D model from [`braco_description`](../ros2_ws/src/braco_description/README.md): `urdf/braco.urdf` and `meshes/`, gzipped, **304** when the browser's copy is still good; **404** for any other file |
 | `GET /api/camera/status` | `{online, fps, age, bytes, error}` of `/camera/image_raw/compressed` |
 | `GET /api/camera/stream` | MJPEG (`multipart/x-mixed-replace`) of the camera, at most 15 fps per viewer, for an `<img>`; ends when the camera goes offline, **503** if it already is |
 | `GET /api/camera/snapshot` | the newest frame as `image/jpeg`; **503** without one |
@@ -189,4 +216,6 @@ runs **409**.
 - **New document:** put the `.md` anywhere in the repository and it shows up (its group is set in `server/docs.py`).
 - **New sprint:** create the issue titled `SPRINT N | Name` and add the tasks as sub-issues on GitHub.
 - **Limits, PID or commands changed in `mycobot.hpp`:** update `static/js/specs.js`.
+- **The robot model changed** (`braco_description`): run `make urdf` and commit `braco.urdf`; the page needs no edit.
+  Only the joint rings' place and size (`RINGS` in `static/js/arm3d.js`) are set by hand.
 - **arm_driver's interface changed:** update `RosArm` in `server/arm.py` (its docstring lists the topics and services).
