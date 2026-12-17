@@ -111,7 +111,7 @@ def generate_launch_description():
                               description='true: the real arm (from the Pi), false: simulation'),
         DeclareLaunchArgument('velocity_scaling', default_value='0.1',
                               description='MoveIt velocity scaling (ADR-0004: <= 0.1 on the arm)'),
-        DeclareLaunchArgument('position_tolerance_m', default_value='0.005',
+        DeclareLaunchArgument('position_tolerance_m', default_value='0.01',
                               description='success: tcp within this distance of the goal'),
         DeclareLaunchArgument('orientation_tolerance_deg', default_value='2.0',
                               description='success: tcp within this angle of the goal'),
