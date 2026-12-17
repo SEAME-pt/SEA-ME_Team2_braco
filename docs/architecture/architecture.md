@@ -323,7 +323,7 @@ Real arm (ADR-0004, ADR-0007): move_group on the Pi, the arm on the Jetson, both
 
 **Pending:**
 - `braco_mission` beyond `move_to_pose`, `move_cartesian` and `pick_and_place`: the mission state machine
-- The Jetson / Raspberry Pi split ([ADR-0007](../decisions/ADR-0007-jetson-raspberry-pi-link.md)): the first goal from the Pi on the real arm (not checked yet), a link-loss guard on the Jetson
+- The Jetson / Raspberry Pi split ([ADR-0007](../decisions/ADR-0007-jetson-raspberry-pi-link.md)): a link-loss guard on the Jetson
 
 ---
 
