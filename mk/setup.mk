@@ -4,16 +4,30 @@ IMAGE_ARGS ?=
 NANO       ?=
 JETSON_TAG := $(IMAGE_TAG)-arm64
 
-.PHONY: setup role doctor image boot-on boot-off jetson-image re fclean _unit
+.PHONY: setup role doctor image boot-on boot-off jetson-image re fclean _unit _logind
 
 ##@ Setup (once per machine)
 
 # On the PC, setup also creates the venv: the pre-push hook needs its ruff and clang-format (requirements-dev.txt),
 # and sets PC_ROS_DOMAIN_ID from the GitHub login (docker/config/team-domains.tsv; TEAM_LOGIN=<login> skips gh).
-setup: _role $(ENV_FILE) $(if $(filter pc,$(ROLE)),$(VENV)/.installed) | $(WS_DIRS) ## docker/.env for this machine, venv (PC), your ROS domain (PC), git hooks, folders, then doctor
+setup: _role $(ENV_FILE) $(if $(filter pc,$(ROLE)),$(VENV)/.installed) | $(WS_DIRS) ## docker/.env for this machine, venv (PC), your ROS domain (PC), git hooks, folders, RemoveIPC off (Jetson, sudo), then doctor
 	$(if $(filter pc,$(ROLE)),@bash $(TEAM_DOMAIN) set $(ENV_FILE))
 	git config core.hooksPath .githooks
+	$(if $(filter jetson,$(ROLE)),@$(MAKE) --no-print-directory _logind)
 	@$(DOCTOR_RUN)
+
+# The value logind uses now ("b true" or "b false"), not the one in a file it may not have read yet. This and SUDO are
+# variables so that the test (make lint) can replace them.
+REMOVE_IPC_GET = busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager RemoveIPC
+SUDO           = sudo
+
+# Jetson: RemoveIPC off (why: $(LOGIND_CONF)). SIGHUP makes logind read its files again: no restart, which could end
+# the open sessions. The sleep gives it time before doctor reads the value.
+_logind:
+	@[ "$$($(REMOVE_IPC_GET) 2>/dev/null)" = "b false" ] || { \
+	  echo "turning RemoveIPC off ($(LOGIND_DEST), needs sudo)"; \
+	  $(SUDO) install -D -m 644 $(LOGIND_CONF) $(LOGIND_DEST) && \
+	  $(SUDO) systemctl kill -s HUP systemd-logind && sleep 1; }
 
 doctor: _role ## Check this machine: docker, compose, project files, .env, folders, devices, Jetson RAM/power/swap
 	@$(DOCTOR_RUN)
@@ -193,6 +207,11 @@ case "$$ROLE" in
       elif [ "$$envgid" != "$$gid" ]; then warn "$$var=$${envgid:-<empty>} in $$ENV_FILE but the host's '$$grp' gid is $$gid: set $$var=$$gid (make setup never overwrites .env)"
       else ok "group $$grp ($$gid) matches $$var in $$ENV_FILE"; fi
     done
+    case "$$($(REMOVE_IPC_GET) 2>/dev/null)" in
+      "b false") ok "RemoveIPC is off: closing the last SSH session keeps the containers' shared memory" ;;
+      "b true") warn "RemoveIPC is on: once the last SSH session closes, the nodes of real stop receiving each other and the park fails (fix: make setup)" ;;
+      *) warn "could not read RemoveIPC from systemd-logind (busctl): it must be off (make setup)" ;;
+    esac
     # The Nano has 4 GB: a desktop takes ~1 GB of it, 5 W mode halves the CPU, and colcon needs swap to finish.
     if systemctl is-active --quiet display-manager 2>/dev/null || pgrep -x Xorg >/dev/null 2>&1; then
       warn "a desktop session is running (~1 GB of RAM): sudo systemctl set-default multi-user.target && sudo reboot"
