@@ -55,6 +55,7 @@ install(PROGRAMS scripts/draw_line.py DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/run_goal_set.py DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/chess_move.py DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/locate_board.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/measure_squares.py DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
