@@ -514,6 +514,26 @@ is) and `ghost_lift_m` to 2 mm: the hand-read corners were 16.3 mm under the rea
 `chess_move.py --ghost` made up for with 18 mm. `--move` moves the arm: follow
 [safety.md](../../../docs/guides/safety.md) section 9.
 
+## Measure every square: measure_squares.py
+
+The corners give every square by interpolation, which assumes a flat table: ours is not quite, so the squares
+between the corners can be a few mm off. `scripts/measure_squares.py` takes each square on its own instead. It does
+not move the arm: for each square it names, put the `tcp` on the square's centre with the web page's joystick
+(fingers closed, tool pointing down, touching the board) and press Enter.
+
+```bash
+ros2 run braco_mission measure_squares.py              # all 64, rank 8 (nearest the arm) first, back and forth
+ros2 run braco_mission measure_squares.py --missing    # the squares not yet measured
+ros2 run braco_mission measure_squares.py e4 d5        # these again
+```
+
+It reads `base_link` → `tcp` 10 times and keeps the median; if the readings spread more than 1 mm, the arm was
+still moving and it reads again. It prints each square with its difference to where `chess_move.py` had it, and
+writes it at once to `squares:` in `config/chessboard.yaml` (the source file, `--symlink-install`), so a stop
+halfway loses nothing. `s` skips a square, `q` stops. `chess_move.py` takes a square in `squares:` as it is, in
+place of the corners and `offset_m`; once all 64 are in, `ghost_lift_m` becomes 2 mm, the real tip's (camera plate
+on the wrist, as in the model).
+
 ## Code
 
 | File | |
@@ -537,6 +557,7 @@ is) and `ghost_lift_m` to 2 mm: the hand-read corners were 16.3 mm under the rea
 | `scripts/run_goal_set.py`, `config/goal_set.yaml` | Run the fixed goal set and report the pose error of every goal |
 | `scripts/chess_move.py`, `config/chessboard.yaml` | Play one chess move on the real board (`--ghost`: the motion only), or serve `/chess_move` |
 | `scripts/locate_board.py` | Find the board's corner squares with the wrist camera; `--write` puts them in `config/chessboard.yaml` |
+| `scripts/measure_squares.py` | Measure each square with the `tcp` on its centre, one by one, into `squares:` of `config/chessboard.yaml` |
 
 Tests (`colcon test --packages-select braco_mission`): `test/test_pose_math.cpp`, `test/test_mission.cpp` and
 `test/test_cartesian.cpp` (every step against a fake arm: control, fallback, fraction, failures, tolerances), and
