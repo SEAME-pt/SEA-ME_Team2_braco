@@ -29,10 +29,15 @@ PROBE=${FAULT_PROBE:-/opt/braco/scripts/timing/fault_probe.py}
 # command_timeout_ms (300) + a serial pass + the Atom stopping the servo (~150 ms, 181 ms max, as it takes
 # to start one: timing-budget.md) + a /joint_states period
 WATCHDOG_MAX_MS=${FAULT_WATCHDOG_MAX_MS:-550}
+# The same with arm_driver's heartbeat_timeout_ms (150) in place of the watchdog: the Pi-Jetson cable cut
+HEARTBEAT_MAX_MS=${FAULT_HEARTBEAT_MAX_MS:-420}
 STOP_MAX_MS=${FAULT_STOP_MAX_MS:-300}           # a STOP or deactivate until the pose stops changing
 STOP_HOLD_S=${FAULT_STOP_HOLD_S:-3.5}           # arm_driver stop_hold_s (3 s) plus a margin
 ONLY=${FAULT_ONLY:-}                           # section numbers to run ("7", "4 8"); empty: all
 SWING=${FAULT_SWING_DEG:-25}                    # how far joint 1 moves in each test
+# The cable cut needs a move long enough to pull the cable by hand during it (25 deg at speed 10 is ~1 s)
+CABLE_SWING=${FAULT_CABLE_SWING_DEG:-60}
+CABLE_SPEED=${FAULT_CABLE_SPEED:-5}
 
 pass=0
 fail=0
@@ -124,10 +129,10 @@ j1_deg() {  # joint 1 now, in degrees, rounded
   probe pose 2>/dev/null | tr -d '\r' | awk '{printf "%.0f", $1}'
 }
 
-target_away() {  # a joint 1 target SWING deg away from now, toward 0 (keeps away from the limits)
-  local j1
+target_away() {  # target_away [DEG]: a joint 1 target DEG (SWING) away from now, toward 0 (away from the limits)
+  local j1 swing=${1:-$SWING}
   j1=$(j1_deg)
-  if ((j1 > 0)); then echo $((j1 - SWING)); else echo $((j1 + SWING)); fi
+  if ((j1 > 0)); then echo $((j1 - swing)); else echo $((j1 + swing)); fi
 }
 
 resume() {  # release the STOP after the hold; the arm does not move
@@ -362,6 +367,62 @@ else
 fi
 
 want 6 && say "6. The network is cut mid-move: the Pi-Jetson cable, then a PC's network"
+# The cable: arm_driver latches a STOP by itself when the Pi's heartbeat stops (heartbeat_timeout_ms), so no STOP
+# is sent from here. The move comes from the Jetson as `web`, like the page's, so its commands keep coming with no
+# cable (as a MoveIt goal's do from ros2_control_node) and the command watchdog stays quiet: a stop can only be the
+# heartbeat's. The Pi only runs link_heartbeat. The record runs on the Jetson, which keeps /joint_states and
+# /arm/stopped with no cable. t0 is the last /arm/heartbeat before the gap (the probe's heartbeat_lost mark), on
+# the Jetson's clock as arm_driver takes it: within one heartbeat period (50 ms) of the pull, whenever Enter is hit
+cable_cut() {
+  local r ms lat deg t0 target beat
+  if ! ask "Joint 1 will turn $CABLE_SWING deg at speed $CABLE_SPEED, as the page (web); the Pi must run link_heartbeat. Is the area clear?"; then
+    record SKIP "cable cut (operator did not confirm the area)"
+    return
+  fi
+  target=$(target_away "$CABLE_SWING")
+  watch_start cable 25
+  stream_start cable --source web --take --angle "$target" --speed "$CABLE_SPEED"
+  read -r -p "Joint 1 is moving: pull the cable between the Pi and the Jetson, then press Enter... " _
+  wait "$WATCH_PID"
+  kill_probes stream
+  beat=$(sed -n 's/^# heartbeat \([0-9.]*\).*/\1/p' "$DIR/cable.txt" | head -1)
+  t0=$(sed -n 's/^# heartbeat_lost \([0-9.]*\).*/\1/p' "$DIR/cable.txt" | head -1)
+  if [[ -z $beat || -z $t0 ]]; then
+    if [[ -z $beat ]]; then
+      r="no /arm/heartbeat before the cut: is link_heartbeat running on the Pi? (ros2 topic hz /arm/heartbeat)"
+    else
+      r="the heartbeats never stopped: was the cable pulled, and is the Pi's DDS on the cable only (compose/rasp.yml)?"
+    fi
+    record FAIL "cable cut: $r"
+    row "Cable Pi-Jetson cut mid-move" "**FAIL**: $r" "-"
+    read -r -p "Plug the cable back in and press Enter... " _
+    [[ $(latched) == true ]] && resume
+    return
+  fi
+  r=$(analyse cable "$t0")
+  ms=$(field "$r" stop_ms)
+  lat=$(field "$r" latched_ms)
+  deg=$(field "$r" travel_deg)
+  if [[ $(field "$r" moving) == yes && $lat != none && $ms != none ]] && ((${ms%.*} <= HEARTBEAT_MAX_MS)) &&
+    ask "Did the arm stop by itself, and stay still?"; then
+    record PASS "cable cut: still after $ms ms, latched after $lat ms, $deg deg travelled"
+    row "Cable Pi-Jetson cut mid-move" "STOP latched by the heartbeat" "$ms ms (latched after $lat ms, $deg° travelled)"
+  else
+    record FAIL "cable cut: $r"
+    row "Cable Pi-Jetson cut mid-move" "**FAIL**: $r" "-"
+  fi
+  # The heartbeats come back with the cable: the latch must not go with them
+  read -r -p "Plug the cable back in and press Enter... " _
+  sleep 5
+  if [[ $(latched) == true ]]; then
+    record PASS "cable back: STOP still latched"
+    row "Cable Pi-Jetson plugged back after the cut" "STOP still latched until release_stop" "-"
+  else
+    record FAIL "cable back: STOP not latched"
+    row "Cable Pi-Jetson plugged back after the cut" "**FAIL**: STOP not latched" "-"
+  fi
+  resume
+}
 network_cut() {  # network_cut NAME "start the move" "unplug" "plug back" "fault": one cut, STOP from the Jetson
   if ! ask "$2. Is it moving?"; then
     record SKIP "$1 cut (no move)"
@@ -386,8 +447,7 @@ network_cut() {  # network_cut NAME "start the move" "unplug" "plug back" "fault
 }
 # MoveIt and the page run on the Pi: the cable carries their goals and streams, a PC only the page in its browser
 if want 6; then
-  network_cut cable "On the Pi, start a slow move (a move_to_pose goal there, or the page)" \
-    "Pull the cable between the Pi and the Jetson" "Plug the cable back in" "Cable Pi-Jetson cut mid-move"
+  cable_cut
   network_cut network "In a PC's browser, start a slow move with the page (it runs on the Pi)" \
     "Pull the PC's network cable (or turn its Wi-Fi off)" "Plug the PC back in" "Network of a PC cut mid-move"
 fi

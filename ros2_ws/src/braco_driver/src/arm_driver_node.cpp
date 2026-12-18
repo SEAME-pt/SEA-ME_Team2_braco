@@ -78,6 +78,7 @@ ArmDriver::ArmDriver(const rclcpp::NodeOptions & options)
   declare_parameter<double>("control_idle_s", 5.0);
   declare_parameter<double>("stop_hold_s", 3.0);
   declare_parameter<double>("feedback_timeout_s", 1.0);
+  declare_parameter<int>("heartbeat_timeout_ms", 150);   // 0: off
   declare_parameter<bool>("read_only", false);
 }
 
@@ -100,6 +101,8 @@ ArmDriver::CallbackReturn ArmDriver::on_configure(const rclcpp_lifecycle::State 
   feedback_timeout_ = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
     std::chrono::duration<double>(
       std::max(0.0, get_parameter("feedback_timeout_s").as_double())));
+  heartbeat_timeout_ = std::chrono::milliseconds(
+    std::max<int64_t>(0, get_parameter("heartbeat_timeout_ms").as_int()));
 
   try {
     mc_ = std::make_unique<mycobot::MyCobot280>(port, static_cast<int>(baud));
@@ -159,6 +162,12 @@ ArmDriver::CallbackReturn ArmDriver::on_configure(const rclcpp_lifecycle::State 
     "arm/command", 10, [this](ArmCommand::ConstSharedPtr msg) {onCommand(*msg);});
   led_sub_ = create_subscription<std_msgs::msg::ColorRGBA>(
     "arm/led", 10, [this](std_msgs::msg::ColorRGBA::ConstSharedPtr msg) {onLed(*msg);});
+  // The Pi's sign of life: only the time it arrives counts, on this machine's clock
+  heartbeat_sub_ = create_subscription<std_msgs::msg::Empty>(
+    "arm/heartbeat", 1, [this](std_msgs::msg::Empty::ConstSharedPtr) {
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      last_heartbeat_ = std::chrono::steady_clock::now();
+    });
 
   power_srv_ = create_service<std_srvs::srv::Trigger>(
     "arm/power_on",
@@ -533,6 +542,14 @@ void ArmDriver::onTakeControl(const TakeControl::Request & req, TakeControl::Res
       res.success = false;
       res.owner = control_.owner();
       res.message = std::string("take control refused: ") + JOINTS_FREE;
+    } else if (!req.release && piSilent(req.source, std::chrono::steady_clock::now())) {
+      // Even force: a client on the Pi that the Jetson does not hear could not stop the arm
+      res.success = false;
+      res.owner = control_.owner();
+      res.message = "take control refused: no heartbeat from the Pi for " +
+        std::to_string(
+        std::chrono::duration_cast<std::chrono::milliseconds>(heartbeat_timeout_).count()) +
+        " ms (is link_heartbeat running? the Pi-Jetson cable?)";
     } else if (req.release) {
       res.success = control_.release(req.source) || control_.owner().empty();
       res.owner = control_.owner();
@@ -744,6 +761,7 @@ void ArmDriver::serialLoop()
         next_temp = now + temp_period;
       }
       checkWatchdog();
+      checkHeartbeat();
       expireControl();
 
       if (!sent) {std::this_thread::sleep_for(10ms);}
@@ -904,6 +922,30 @@ void ArmDriver::checkWatchdog()
     sendStop();
     std::this_thread::sleep_for(command_gap_);
   }
+}
+
+bool ArmDriver::piSilent(
+  const std::string & source, std::chrono::steady_clock::time_point now) const
+{
+  if (heartbeat_timeout_ <= std::chrono::steady_clock::duration::zero()) {return false;}
+  return (source == "web" || source == "mission") && now - last_heartbeat_ > heartbeat_timeout_;
+}
+
+void ArmDriver::checkHeartbeat()
+{
+  bool expired = false;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    expired = moving_ && piSilent(control_.owner(), std::chrono::steady_clock::now());
+  }
+  if (!expired) {return;}
+  // Outside the lock: latchStop takes state_mutex_ too. It frees the control, so the owner is
+  // empty on the next pass and this does not fire again
+  RCLCPP_ERROR(
+    get_logger(), "no heartbeat from the Pi for %d ms (link lost?): STOP latched",
+    static_cast<int>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(heartbeat_timeout_).count()));
+  latchStop("heartbeat");
 }
 
 void ArmDriver::checkFeedback()

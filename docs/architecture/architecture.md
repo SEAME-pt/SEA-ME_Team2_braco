@@ -70,9 +70,11 @@ A motion command passes the `arm_driver` gates in order:
 | Machine | Nodes |
 |---|---|
 | Jetson Nano | `arm_driver`, `ros2_control_node` + `arm_controller`, `robot_state_publisher`, `temperature_monitor`, `joystick_teleop`, `camera` |
-| Raspberry Pi 5 | `move_group`, `braco_mission`, `braco_web` |
+| Raspberry Pi 5 | `move_group`, `braco_mission` (`move_to_pose`, `link_heartbeat`), `braco_web` |
 
 `camera` stays on the Jetson, where the USB camera is wired; its compressed frames cross the cable to `braco_web`. The 100 Hz `/arm/command` from `ros2_control_node` stays on the Jetson; the trajectory action, `/joint_states`, `/tf` and the `/arm/*` topics and services cross the cable.
+
+During a MoveIt goal the commands that feed the watchdog come from `ros2_control_node` on the Jetson, so the watchdog cannot see the cable to the Pi. That is the job of `link_heartbeat`: on the Pi, it publishes `/arm/heartbeat`; while the arm moves for `web` or `mission` (the clients on the Pi), `arm_driver` latches a STOP when none came for `heartbeat_timeout_ms`.
 
 An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-control-of-the-arm)).
 
@@ -93,6 +95,7 @@ An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-c
 | `/arm/control_owner` | `std_msgs/String`, latched (`""` = free) | `arm_driver` | teleop, page, `braco_hardware` |
 | `/arm/stopped` | `std_msgs/Bool`, latched: STOP latch | `arm_driver` | teleop, page, zero/park, `braco_hardware` |
 | `/arm/released_joints` | `braco_interfaces/ReleasedJoints`, latched: the joints that move by hand | `arm_driver` (sim: `sim_servos`) | page |
+| `/arm/heartbeat` | `std_msgs/Empty`, 20 Hz: the Pi is reachable | `link_heartbeat` (`braco_mission`, on the Pi) | `arm_driver` |
 | `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | `temperature_monitor` | page |
 | `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage`, ≤ 15 fps, frame `camera_optical_frame` | `camera` (sim: Gazebo's wrist camera, `ros_gz_image`) | page |
 | `/camera/camera_info` | `sensor_msgs/CameraInfo`, same header as each image; measured intrinsics ([camera.yaml](../../ros2_ws/src/braco_camera/config/camera.yaml)) | `camera` (sim: Gazebo, `ros_gz_bridge`) | vision (planned) |
@@ -125,6 +128,7 @@ Details: [ADR-0002](../decisions/ADR-0002-unique-control.md) (owner), [ADR-0003]
 | HALT | routine stop, from anyone; no latch, the owner keeps the control |
 | Joints released | refused while the arm moves, `mission` holds the control or a STOP is latched; motion is refused, and `joystick` and `mission` cannot take the control, until they are locked again ([braco_driver](../../ros2_ws/src/braco_driver/README.md#arm_driver)) |
 | Serial link lost | no valid angles for 1 s latches a STOP; `/arm/release_stop` refused until they are back |
+| Pi link lost | the arm moving for `web` or `mission` and no `/arm/heartbeat` for 150 ms latches a STOP; meanwhile `take_control` from `web` or `mission` is refused, even with `force`. Idle, or for `joystick` or `script`, nothing happens |
 | Lose | `release`, forced away, 5 s without motion, or a STOP |
 
 | Client | Takes | Releases |
@@ -198,7 +202,7 @@ braco_camera braco_hardware braco_workcell ──► braco_description
 |---|---|---|---|
 | Image | `braco-image/pc` | `braco-image/jetson` | `braco-image/rasp` (MoveIt 2 without a GUI) |
 | `dev` | stays up: shell, build, test, RViz2 (`make camera-gui`: camera image and frames), `make camera-calibrate` (camera intrinsics), `make urdf` (the page's copy of the URDF), PlotJuggler, web page | throw-away (`run --rm`): build, shell | throw-away (`run --rm`): build, shell |
-| System | `sim` (optional, `SIM=1`): Gazebo + controllers + `move_group` (`SIM_MOVEIT=true`, the default) | `real`: `arm_driver`, `temperature_monitor`, `joystick_teleop`, `camera`, `robot_state_publisher`, `ros2_control_node`; `make zero` / `park` / `resume` / `bench` / `fault` run in it | `mission`: `move_group` (no RViz) and `move_to_pose` on the real arm (`braco_mission`'s `mission.launch.py`); no devices |
+| System | `sim` (optional, `SIM=1`): Gazebo + controllers + `move_group` (`SIM_MOVEIT=true`, the default) | `real`: `arm_driver`, `temperature_monitor`, `joystick_teleop`, `camera`, `robot_state_publisher`, `ros2_control_node`; `make zero` / `park` / `resume` / `bench` / `fault` run in it | `mission`: `move_group` (no RViz), `move_to_pose` on the real arm and `link_heartbeat` (`braco_mission`'s `mission.launch.py`); no devices |
 | ROS domain | per teammate, 20–29 (27 if unlisted; 28 the `braco_hardware` test, 29 the MoveIt launch test) | 22 | 22, only over the cable to the Jetson (`compose/rasp.yml`) |
 | Builds | everything | `--packages-up-to braco_bringup` | `--packages-up-to braco_mission` |
 | Page source | `ARM_SOURCE=gazebo` | none: `make web` refuses, the page runs on the Pi | `ARM_SOURCE=ros` |
@@ -237,7 +241,7 @@ Devices come from launch arguments (filled from `docker/.env`); tuning comes fro
 | `device` (joystick) | `/dev/input/js0` |
 | `camera` | `/dev/video0` |
 
-Key parameters: `command_timeout_ms` 300 (watchdog), `feedback_timeout_s` 1.0 (serial link lost), `control_idle_s` 5.0, `state_rate_hz` 20 (idle; after every command under commands), `command_gap_ms` 25, `auto_rest_on_hot` / `park_on_hot` true, `force_button` 8 / `force_hold_s` 1.0.
+Key parameters: `command_timeout_ms` 300 (watchdog), `feedback_timeout_s` 1.0 (serial link lost), `heartbeat_timeout_ms` 150 (Pi link lost; 0 turns it off), `control_idle_s` 5.0, `state_rate_hz` 20 (idle; after every command under commands), `command_gap_ms` 25, `auto_rest_on_hot` / `park_on_hot` true, `force_button` 8 / `force_hold_s` 1.0.
 
 ---
 
@@ -298,7 +302,7 @@ Real arm (ADR-0004, ADR-0007): move_group on the Pi, the arm on the Jetson, both
 **Real arm** ([ADR-0004](../decisions/ADR-0004-trajectories-through-arm-driver.md), checklist: [safety.md §9](../guides/safety.md#9-first-moveit-2-motion-on-the-real-arm))
 
 - On the Jetson, `braco.launch.py sim:=false` (`make up`) publishes `braco_workcell`'s model (`real_arm:=true`: the arm on the lab bench), starts `ros2_control_node` with `BracoSystem` and spawns `arm_controller`. `joint_state_broadcaster` is not spawned: `arm_driver` keeps publishing `/joint_states`.
-- On the Pi, `make up` starts the `mission` container: `braco_mission`'s `mission.launch.py` includes `real.launch.py` without RViz and `move_to_pose.launch.py real:=true`.
+- On the Pi, `make up` starts the `mission` container: `braco_mission`'s `mission.launch.py` includes `real.launch.py` without RViz and `move_to_pose.launch.py real:=true`, and starts `link_heartbeat` (respawned if it exits).
 - `real.launch.py` (`braco_moveit_config`, the Jetson image has no MoveIt) runs the domain check, then `move_group` with `braco_workcell`'s model: the lab bench's tables are in it, as in the model the Jetson publishes ([Run on the real arm](../../ros2_ws/src/braco_moveit_config/README.md#run-on-the-real-arm)). `move_to_pose.launch.py real:=true` runs the mission with the real arm's model, the system clock and `use_control` ([Run it on the real arm](../../ros2_ws/src/braco_mission/README.md#run-it-on-the-real-arm)). Only the Pi starts them: `make moveit` refuses on every machine.
 - **Control:** with `use_control`, `braco_mission` calls `take_control("mission")` without `force` before each goal; refused → nothing is sent, nothing is queued. It releases the control after the result, also on failure. The plugin never takes the control.
 - **Sending:** `BracoSystem` `write()` sends `arm_controller`'s target as `ALL_ANGLES` with `source: "mission"` on every controller cycle (100 Hz, no rate limit), at the servo speed of the fastest joint's planned velocity ([ADR-0006](../decisions/ADR-0006-servo-speed-from-planned-velocity.md), [braco_hardware](../../ros2_ws/src/braco_hardware/README.md#servo-speed)), only while `arm_controller` is active and `mission` owns the arm, so trajectories pass the same gates as every client. Once the target stops changing it keeps sending it for 2 s so the arm gets there, then sends nothing: 300 ms later the watchdog stops the arm (already there), and a control `braco_mission` could not release is freed after 5 s. `arm_driver` clamps to `JOINT_LIMITS`; the plugin and ros2_control do not. ros2_control's command limiter is off on the real arm: it moves each command at most `max_velocity * dt` from the previous command and resets only when a controller is (de)activated, so after another client moved the arm the next goal started from the last goal's pose and aborted. The servo speed stays capped at 100.
@@ -310,7 +314,7 @@ Real arm (ADR-0004, ADR-0007): move_group on the Pi, the arm on the Jetson, both
 
 ## 10. Status
 
-**Done:** single serial owner · one control owner · STOP latch ([ADR-0005](../decisions/ADR-0005-stop-latch.md)) · STOP on serial link loss · fault rehearsal script (`make fault`, [safety.md §10](../guides/safety.md#10-faults-rehearsed)) · one thermal authority · rest on overheat · `braco_*` layout with READMEs · one Makefile (`mk/`) · simulation · validated URDF ([report](../hardware/urdf-sim-to-real.md)) · trajectories through `arm_driver` as a lifecycle node ([ADR-0004](../decisions/ADR-0004-trajectories-through-arm-driver.md)) · `braco_moveit_config`: MoveIt 2 config, Gazebo and real-arm launches · `braco_mission`: `/move_to_pose`, `/move_cartesian` and `/pick_and_place` (named spots and objects), control held as `mission` on the real arm · `braco_hardware` `SystemInterface`: `read()` and `write()` · `arm_controller` on the real arm · domain check before MoveIt · bringup per machine (`make up` and `braco.service` on the Jetson and the Pi) · timing budget ([timing-budget.md](timing-budget.md)) · `SCHED_FIFO` measured, not enabled ([timing-budget.md](timing-budget.md#sched_fifo)) · measured CPU/RAM ([resources.md](resources.md)).
+**Done:** single serial owner · one control owner · STOP latch ([ADR-0005](../decisions/ADR-0005-stop-latch.md)) · STOP on serial link loss · STOP on Pi link loss (`/arm/heartbeat`) · fault rehearsal script (`make fault`, [safety.md §10](../guides/safety.md#10-faults-rehearsed)) · one thermal authority · rest on overheat · `braco_*` layout with READMEs · one Makefile (`mk/`) · simulation · validated URDF ([report](../hardware/urdf-sim-to-real.md)) · trajectories through `arm_driver` as a lifecycle node ([ADR-0004](../decisions/ADR-0004-trajectories-through-arm-driver.md)) · `braco_moveit_config`: MoveIt 2 config, Gazebo and real-arm launches · `braco_mission`: `/move_to_pose`, `/move_cartesian` and `/pick_and_place` (named spots and objects), control held as `mission` on the real arm · `braco_hardware` `SystemInterface`: `read()` and `write()` · `arm_controller` on the real arm · domain check before MoveIt · bringup per machine (`make up` and `braco.service` on the Jetson and the Pi) · timing budget ([timing-budget.md](timing-budget.md)) · `SCHED_FIFO` measured, not enabled ([timing-budget.md](timing-budget.md#sched_fifo)) · measured CPU/RAM ([resources.md](resources.md)).
 
 **Differs from the target (accepted):**
 

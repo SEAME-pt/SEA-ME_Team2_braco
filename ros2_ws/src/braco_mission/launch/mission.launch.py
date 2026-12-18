@@ -25,6 +25,11 @@ move_group) and move_to_pose.launch.py with real:=true (the real arm's model, us
 real gripper). move_to_pose waits for move_group by itself, so both start together. When
 move_group or move_to_pose exits, the launch shuts down and the mission container stops.
 
+With them starts link_heartbeat: arm/heartbeat at 20 Hz, without which arm_driver latches a STOP
+as soon as the page or a mission moves the arm. After the wait the cable to the Jetson works, so
+it starts; if it exits anyway (started without the cable, its DDS participant cannot be created),
+it is started again every 2 s instead of shutting the launch down.
+
   ros2 launch braco_mission mission.launch.py
 """
 
@@ -36,6 +41,7 @@ from launch.actions import (ExecuteProcess, IncludeLaunchDescription, RegisterEv
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import PathJoinSubstitution
+from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
 # With the type given, echo waits for a publisher instead of failing at once
@@ -66,7 +72,9 @@ def generate_launch_description():
         if event.returncode != 0:
             return [Shutdown(reason='stopped while waiting for the arm')]
         return [include('braco_moveit_config', 'real.launch.py', {'rviz': 'false'}),
-                include('braco_mission', 'move_to_pose.launch.py', {'real': 'true'})]
+                include('braco_mission', 'move_to_pose.launch.py', {'real': 'true'}),
+                Node(package='braco_mission', executable='link_heartbeat', output='screen',
+                     respawn=True, respawn_delay=2.0)]
 
     return LaunchDescription([
         wait,

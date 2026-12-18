@@ -10,6 +10,8 @@ same code runs in simulation and on the real arm (`real:=true`). On the real arm
 around each goal ([ADR-0004](../../../docs/decisions/ADR-0004-trajectories-through-arm-driver.md)). C++, like the
 other nodes that move the arm.
 
+A second, small node, [`link_heartbeat`](#link_heartbeat), tells `arm_driver` that the Pi can still be reached.
+
 ## move_to_pose
 
 | | Name | Type |
@@ -343,6 +345,29 @@ make run CMD='ros2 action send_goal --feedback /pick_and_place braco_interfaces/
   "{pick_spot: pk1, place_spot: pl2, object: cube}"'
 ```
 
+## link_heartbeat
+
+| | Name | Type |
+|---|---|---|
+| pub | `/arm/heartbeat` | `std_msgs/Empty`, every 50 ms (20 Hz) |
+
+The Pi's sign of life for `arm_driver`, which latches a STOP when it stops while the arm moves for `web` or `mission`
+(why, the timeout and the rule: [braco_driver](../braco_driver/README.md#arm_driver), "Pi link lost"). The message
+is empty and the node has no parameters and no logic.
+
+`mission.launch.py` starts it with `move_group` and `move_to_pose`, after the wait for the arm, so the cable already
+works. If it exits anyway, the launch starts it again every 2 s (`respawn`) instead of shutting down. Seen on
+2026-12-15, Raspberry Pi 5 and Jetson Nano on the cable, with `ros2 topic pub` publishing in its place: a node started
+without the cable cannot create its DDS participant and exits with an error; a node already running keeps going when
+the cable is pulled, and its messages arrive again when the cable is back.
+
+By hand, on the Pi and on the Jetson:
+
+```bash
+make run CMD='ros2 run braco_mission link_heartbeat'           # Pi (make up starts it already)
+make run CMD='ros2 topic hz --window 100 /arm/heartbeat'        # Jetson: about 20 Hz
+```
+
 ## Run it on the real arm
 
 Follow [safety.md §9](../../../docs/guides/safety.md#9-first-moveit-2-motion-on-the-real-arm). The Jetson runs the arm
@@ -353,7 +378,7 @@ model, the system clock and `use_control`: it takes the control as `mission` bef
 
 Not from a PC: MoveIt on the real arm runs only on the Pi (`make moveit` refuses). `mission` waits for the Jetson's
 `/joint_states` before it starts, so the two boards come up in any order. If `move_group` or this node exits, the
-`mission` container stops.
+`mission` container stops. [`link_heartbeat`](#link_heartbeat) starts with them; if it exits, it is started again.
 
 Goals as below, with `ROS_DOMAIN_ID=22` (on the Pi, `make run CMD='ros2 action send_goal ...'`). Start with a small move
 near `park`.
@@ -511,8 +536,9 @@ camera fitted with the fingers closed, the tool pointing down (tilted by up to a
 | `include/braco_mission/motion_group.hpp` | `MotionGroup`: the MoveIt 2 calls of the node, faked in tests |
 | `include/braco_mission/moveit_motion_group.hpp`, `src/moveit_motion_group.cpp` | `MotionGroup` with MoveIt 2 (`MoveGroupInterface`, `computeCartesianPath`, TOTG) |
 | `src/move_to_pose.cpp` | `main()` only |
+| `src/link_heartbeat.cpp` | [`link_heartbeat`](#link_heartbeat): the node and its `main()`, a timer that publishes `/arm/heartbeat` |
 | `launch/move_to_pose.launch.py` | The node with the MoveIt config of the Gazebo arm, or of the real arm with `real:=true`, and the workspace file |
-| `launch/mission.launch.py` | The Pi's `mission` container: waits for the arm's `/joint_states`, then `braco_moveit_config`'s `real.launch.py` (no RViz) and this node with `real:=true`; either exiting ends it |
+| `launch/mission.launch.py` | The Pi's `mission` container: waits for the arm's `/joint_states`, then `braco_moveit_config`'s `real.launch.py` (no RViz), this node with `real:=true` and `link_heartbeat`; `move_group` or `move_to_pose` exiting ends it, `link_heartbeat` exiting restarts it |
 | `config/workspace.yaml` | The named spots and objects of pick-and-place goals |
 | `scripts/draw_line.py` | Draw one straight line and plot the executed `tcp` path |
 | `scripts/run_goal_set.py`, `config/goal_set.yaml` | Run the fixed goal set and report the pose error of every goal |
@@ -537,4 +563,6 @@ server, held, empty or not closed after a close, and no gripper value.
 `test/test_launch.py` builds `move_to_pose.launch.py` without starting it: one node for the simulation, one for the
 real arm (`real:=true`: real-arm model, `use_control`), the `gripper` and the `workspace_file` each one gets.
 `test/test_mission_launch.py` builds `mission.launch.py` the same way: only the wait for the arm at start, the two
-includes after it, a shutdown if the wait ends without the arm or `move_to_pose` exits.
+includes and `link_heartbeat` (respawned) after it, a shutdown if the wait ends without the arm or `move_to_pose`
+exits, none when `link_heartbeat` exits. `link_heartbeat` itself has no unit test: it holds no logic, it is checked by
+hand with `ros2 topic hz` ([link_heartbeat](#link_heartbeat)).

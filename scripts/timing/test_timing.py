@@ -406,6 +406,24 @@ def test_noise_below_the_threshold_is_still():
     assert fault_probe.stop_ms(samples, 0.0) == 0.0
 
 
+def test_heartbeat_lost_only_after_the_gap():
+    assert fault_probe.heartbeat_lost(None, 5.0) is None  # no heartbeat yet
+    assert fault_probe.heartbeat_lost(5.0, 5.05) is None  # the next one is due
+    assert fault_probe.heartbeat_lost(5.0, 5.12) is None  # late (the 119 ms worst case): not lost
+    assert fault_probe.heartbeat_lost(5.0, 5.2) == 5.0  # the cable: the last one is the cut
+
+
+def test_analyse_from_the_lost_heartbeat_mark():
+    # fault.sh passes the heartbeat_lost mark as --since; the marks of load_record keep it
+    lines = record([(10.0 + 0.05 * i, min(i, 4)) for i in range(12)])
+    lines += ['# heartbeat 9.0', '# heartbeat_lost 10.10', '# stopped 10.33']
+    _, marks = fault_probe.load_record(lines)
+    assert marks['heartbeat_lost'] == 10.10
+    assert fault_probe.analyse(lines, since=marks['heartbeat_lost']) == (
+        'moving=yes stop_ms=100 latched_ms=230 travel_deg=2.0'
+    )
+
+
 def test_load_record_reads_marks_and_skips_log_lines():
     lines = ['# ready 5.0', '[INFO] [1.0] [x]: hi', '5.0 0 0 0 0 0 0', '# action 5.5', '']
     samples, marks = fault_probe.load_record(lines)
