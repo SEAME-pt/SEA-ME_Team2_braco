@@ -2,7 +2,7 @@
 
 How the braco software is built today: layers, nodes, topics, packages and deployment. If the code and this document disagree, the code wins. CPU and memory: [resources.md](resources.md). Timing: [timing-budget.md](timing-budget.md).
 
-Last checked against the code: **2026-12-16**.
+Last checked against the code: **2026-12-18**.
 
 **Contents:** [Principles](#1-principles) · [Layers](#2-layers) · [Nodes and devices](#3-nodes-and-devices) · [Topics and services](#4-topics-and-services) · [Control of the arm](#5-control-of-the-arm) · [Packages](#6-packages) · [Deployment](#7-deployment) · [Launch and parameters](#8-launch-and-parameters) · [MoveIt 2, simulation and the real arm](#9-moveit-2-simulation-and-the-real-arm) · [Status](#10-status) · [Changing the architecture](#11-changing-the-architecture)
 
@@ -92,12 +92,14 @@ An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-c
 | `/arm/read_only` | `std_msgs/Bool`, latched | `arm_driver` | page |
 | `/arm/control_owner` | `std_msgs/String`, latched (`""` = free) | `arm_driver` | teleop, page, `braco_hardware` |
 | `/arm/stopped` | `std_msgs/Bool`, latched: STOP latch | `arm_driver` | teleop, page, zero/park, `braco_hardware` |
+| `/arm/released_joints` | `braco_interfaces/ReleasedJoints`, latched: the joints that move by hand | `arm_driver` | command line |
 | `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | `temperature_monitor` | page |
 | `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage`, ≤ 15 fps, frame `camera_optical_frame` | `camera` (sim: Gazebo's wrist camera, `ros_gz_image`) | page |
 | `/camera/camera_info` | `sensor_msgs/CameraInfo`, same header as each image; measured intrinsics ([camera.yaml](../../ros2_ws/src/braco_camera/config/camera.yaml)) | `camera` (sim: Gazebo, `ros_gz_bridge`) | vision (planned) |
 | `/arm/take_control` | `braco_interfaces/TakeControl` | `arm_driver` | teleop, page, zero/park, `move_to_pose` (`real:=true`) |
 | `/arm/power_on` | `std_srvs/Trigger` | `arm_driver` | teleop, page, zero/park |
 | `/arm/release_servos` | `std_srvs/Trigger` | `arm_driver` | page, zero/park |
+| `/arm/release_joint` | `braco_interfaces/ReleaseJoint`: free one joint or lock it again | `arm_driver` | command line |
 | `/arm/release_stop` | `std_srvs/Trigger` | `arm_driver` | page, `make resume` |
 | `/arm/set_gripper`, `/arm/set_read_only` | `std_srvs/SetBool` | `arm_driver` | clients, `temperature_monitor` |
 | `/arm/get_gripper` | `braco_interfaces/GetGripper`: 0 closed .. 100 open, read on request | `arm_driver` | `move_to_pose` (`real:=true`: the grasp check), page (every second while the arm is still), command line |
@@ -121,6 +123,7 @@ Details: [ADR-0002](../decisions/ADR-0002-unique-control.md) (owner), [ADR-0003]
 | Motion | only from the owner |
 | STOP | always, from anyone; latches and frees the control until `/arm/release_stop` (from 3 s after it) |
 | HALT | routine stop, from anyone; no latch, the owner keeps the control |
+| Joints released | refused while the arm moves, `mission` holds the control or a STOP is latched; motion is refused, and `joystick` and `mission` cannot take the control, until they are locked again ([braco_driver](../../ros2_ws/src/braco_driver/README.md#arm_driver)) |
 | Serial link lost | no valid angles for 1 s latches a STOP; `/arm/release_stop` refused until they are back |
 | Lose | `release`, forced away, 5 s without motion, or a STOP |
 
