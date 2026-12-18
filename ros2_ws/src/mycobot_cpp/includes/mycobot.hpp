@@ -106,8 +106,8 @@ constexpr uint8_t GET_GRIPPER_VALUE = 0x65;
 constexpr uint8_t SET_GRIPPER_STATE = 0x66;
 constexpr uint8_t SET_COLOR = 0x6A;
 
-// One servo: data = the joint, 1..6. VERIFY on the arm before relying on them:
-//   grep -nE "(RELEASE|FOCUS)_SERVO" ~/.local/lib/python3.8/site-packages/pymycobot/common.py
+// One servo: data = the joint, 1..6. Checked on the real arm, on every joint (2026-12-18,
+// docs/hardware/protocol_commands.md). STOP and SEND_ANGLES also lock a released joint.
 constexpr uint8_t RELEASE_SERVO = 0x56;
 constexpr uint8_t FOCUS_SERVO = 0x57;
 

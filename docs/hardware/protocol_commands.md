@@ -49,7 +49,7 @@ Codes from `pymycobot`'s `ProtocolCode`. The column "arm_driver" marks what the 
 | `0x11` | `powerOff()` | Turns the motors off | |
 | `0x12` | `isPowerOn()` | Are the motors on? | |
 | `0x13` | `releaseAllServos()` | Frees the joints (move them by hand) | yes |
-| `0x56` | `releaseServo(joint)` | Frees one joint, 1..6 | |
+| `0x56` | `releaseServo(joint)` | Frees one joint, 1..6 ([below](#releasing-one-servo)) | |
 | `0x57` | `focusServo(joint)` | Locks one joint again, 1..6 | |
 | `0x20` | `getAngles()` | Reads the six angles (12 bytes) | yes |
 | `0x21` | `sendAngle(joint, angle, speed)` | Moves one joint | yes |
@@ -64,11 +64,28 @@ Codes from `pymycobot`'s `ProtocolCode`. The column "arm_driver" marks what the 
 | `0xE3` | `getVoltages()` | Six servo supply voltages | yes |
 | `0xE5` | `getTemps()` | Six servo temperatures (°C) | yes |
 
-- `0x52`, `0x53`, `0x56`, `0x57`, `0xE3` and `0xE5` are marked **"verify"** in `mycobot.hpp`: check them
-  against your pymycobot version (`grep -nE "= 0x" .../pymycobot/common.py`) before relying on new uses.
+- `0x52`, `0x53`, `0xE3` and `0xE5` are marked **"verify"** in `mycobot.hpp`: check them against your pymycobot
+  version (`grep -nE "= 0x" .../pymycobot/common.py`) before relying on new uses.
 - Motion is **fire-and-forget**: the arm does not confirm a move. Read `getAngles()` to know where it is.
 - **Pause after a gripper command** (`0x66`): a request sent right behind it can make the arm lose the command, and
   often gets no reply itself. `arm_driver` waits `command_gap_ms` (25 ms).
+
+### Releasing one servo
+
+Measured on 2026-12-18 on the real arm, one joint at a time, with the system down and the joints moved by hand. J1, J4,
+J5 and J6 from the park pose; J2 and J3 with the arm raised, near `[0, 0, 0, 50, 0, 0]`. Angles read with `0x20` for 3
+to 8 s after each command:
+
+| Command | Joints | Effect | Measured |
+|---|---|---|---|
+| `0x56` release | J1 to J6 | Only that joint moves by hand | The others moved 2° at most, while being pushed |
+| `0x57` lock | J1 to J6 | Locks where it is, it does not go back to its last target | It moved 1.3° at most; J2 and J3 0° |
+| `0x10` power on | all | Locks every joint where it is, also after they were moved by hand | 0.8° at most, with J6 turned 94° or the arm raised from park |
+| `0x22` with the angles just read | J1, J4, J6 | **Locks a released joint** | Pushed by hand, it moved 1.4° at most |
+| `0x29` stop | J1, J4, J6 | **Locks a released joint** | Pushed by hand, it moved 1.4° at most |
+
+- A joint stays free only until the next stop or motion command, which locks it in the hand of whoever moves it.
+  Reading the angles does not lock it.
 
 ### Gripper value
 
