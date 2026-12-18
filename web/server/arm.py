@@ -392,23 +392,79 @@ class MockArm(_Base):
         self._pose = (target, time.time(), origin)
 
 
-class GazeboArm(_Base):
+class _ReleaseClient(_Base):
+    """Releases and locks joints through the services of arm_driver, or of Gazebo's sim_servos.
+
+    sub  /arm/released_joints     the joints free to move by hand (latched)
+    srv  /arm/release_joint       frees one joint or locks it again
+    srv  /arm/release_servos      frees the six
+    srv  /arm/power_on            locks the six
+    """
+
+    def __init__(self, bridge=None):
+        super().__init__()
+        self._bridge = bridge or ros.bridge
+        self._types = {}
+        self._clients = {}
+
+    def _setup_release(self, node):
+        """Needs braco_interfaces: ImportError without it."""
+        from braco_interfaces.msg import ReleasedJoints
+        from braco_interfaces.srv import ReleaseJoint
+        from rclpy.qos import DurabilityPolicy, QoSProfile
+        from std_srvs.srv import Trigger
+
+        self._types.update({'ReleaseJoint': ReleaseJoint, 'Trigger': Trigger})
+        self._clients.update(
+            {
+                'power_on': node.create_client(Trigger, '/arm/power_on'),
+                'release_servos': node.create_client(Trigger, '/arm/release_servos'),
+                'release_joint': node.create_client(ReleaseJoint, '/arm/release_joint'),
+            }
+        )
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        node.create_subscription(
+            ReleasedJoints, '/arm/released_joints', self._on_released_joints, latched
+        )
+
+    def _on_released_joints(self, msg):
+        self._set_released(list(msg.released))
+
+    def _ask_release(self, name, request):
+        """The driver decides: refused during a STOP, while the arm moves or a mission has it."""
+        result = self._bridge.call(self._clients[name], request)
+        if not result.success:
+            raise RefusedError(result.message or name + ' refused')
+
+    def release_joint(self, index, free):
+        """Free one joint (index 0-5) to move it by hand, or lock it where it is."""
+        self._ready()
+        request = self._types['ReleaseJoint'].Request(joint=index + 1, release=bool(free))
+        self._ask_release('release_joint', request)  # /arm/released_joints confirms it
+
+    def release_all(self):
+        """Free the six joints where they are: no park, no rest mode."""
+        self._ready()
+        self._ask_release('release_servos', self._types['Trigger'].Request())
+
+
+class GazeboArm(_ReleaseClient):
     """Arm simulated in Gazebo, read and commanded through ROS 2.
 
     Uses the shared node of ros.py, so it only works where ROS is sourced (the
     sim container). Reads sensor_msgs/JointState and commands a
     joint_trajectory_controller. There are no temperatures or servo power in
-    simulation: those stay None.
+    simulation: those stay None. braco_simulation's sim_servos.py serves the release of the
+    joints, as a state only: the capability appears with its first message.
     """
 
     def __init__(
         self, joint_names=None, state_topic=GZ_STATE_TOPIC, traj_topic=GZ_TRAJ_TOPIC, bridge=None
     ):
-        super().__init__()
+        super().__init__(bridge)
         self.joint_names = list(joint_names or GZ_JOINT_NAMES)
         self.state_topic = state_topic
         self.traj_topic = traj_topic
-        self._bridge = bridge or ros.bridge
         self._publisher = None
         self._msgs = None
         self._last_msg = 0.0
@@ -443,6 +499,14 @@ class GazeboArm(_Base):
         node.create_subscription(JointState, self.state_topic, self._on_joint_state, 10)
         self._msgs = (Duration, JointTrajectory, JointTrajectoryPoint)
         self._publisher = node.create_publisher(JointTrajectory, self.traj_topic, 10)
+        try:
+            self._setup_release(node)
+        except ImportError as e:  # the arm still moves without it
+            print('braco: no release of the joints, build the workspace ({})'.format(e))
+
+    def _on_released_joints(self, msg):
+        super()._on_released_joints(msg)
+        self._update(capabilities=[*self.CAPABILITIES, 'release'])
 
     def _watch(self):
         while not self._closed.wait(0.1):
@@ -488,9 +552,12 @@ class GazeboArm(_Base):
                 ),
             )
 
-    def _send(self, target, seconds):
+    def _ready(self):
         if self._publisher is None:
             raise RuntimeError('ROS 2 not ready')
+
+    def _send(self, target, seconds):
+        self._ready()
         Duration, JointTrajectory, JointTrajectoryPoint = self._msgs
         point = JointTrajectoryPoint()
         point.positions = [math.radians(a) for a in target]
@@ -507,6 +574,7 @@ class GazeboArm(_Base):
         return angles
 
     def _move_to(self, target, speed):
+        check_locked(self.snapshot()['released'])
         seconds = max(
             GZ_MIN_MOVE_TIME,
             max(abs(t - c) for t, c in zip(target, self._current())) / (speed * GZ_DEG_PER_SPEED),
@@ -515,6 +583,8 @@ class GazeboArm(_Base):
 
     def stop_motion(self):
         self._send(self._current(), 0.1)  # a new trajectory replaces the running one
+        if any(self.snapshot()['released'] or []):  # as on the real arm: a stop locks the joints
+            self._lock_all()
 
     def go_to_pose(self, name, speed=POSE_SPEED):
         if name not in POSES:
@@ -527,10 +597,15 @@ class GazeboArm(_Base):
         self._move_to(target, speed)
 
     def wake_up(self):
-        pass  # simulated servos are always on and never rest
+        """Lock the joints. Nothing else to do: the simulated servos never rest."""
+        if 'release' in self.snapshot()['capabilities']:
+            self._lock_all()
+
+    def _lock_all(self):
+        self._ask_release('power_on', self._types['Trigger'].Request())
 
 
-class RosArm(_Base):
+class RosArm(_ReleaseClient):
     """The real arm through arm_driver (ros2_ws/src/braco_driver/src/arm_driver.cpp).
 
     arm_driver owns the serial port; this source only uses its ROS interface:
@@ -539,17 +614,16 @@ class RosArm(_Base):
         sub  /arm/servo_temperatures  temperatures (valid = false: no answer)
         sub  /arm/read_only           rest mode (latched)
         sub  /arm/stopped             STOP latch (latched, ADR-0005): a running move is cancelled
-        sub  /arm/released_joints     the joints free to move by hand (latched)
         pub  /arm/command             STOP / HALT / ALL_ANGLES, streamed (see ROS_STEP_DEG)
         pub  /arm/led                 Atom LED colour
-        srv  /arm/power_on, /arm/release_servos, /arm/set_gripper, /arm/set_read_only
-        srv  /arm/release_joint       frees one joint or locks it again
+        srv  /arm/set_gripper, /arm/set_read_only
         srv  /arm/get_gripper         how open the gripper is, every second while the arm is still
         srv  /arm/release_stop        clears the STOP latch (refused for 3 s after the STOP)
 
         sub  /arm/control_owner       who may move the arm (latched)
         sub  /diagnostics             temperature levels, from temperature_monitor
         srv  /arm/take_control        while the page's lease is held (source "web")
+        and _ReleaseClient's, to release and lock the joints
 
     A move runs in a worker thread that resends bounded steps until the arm is
     within ROS_TOLERANCE_DEG of the target, exactly like ArmMoves::moveTo(). A
@@ -571,12 +645,9 @@ class RosArm(_Base):
     )
 
     def __init__(self, bridge=None):
-        super().__init__()
-        self._bridge = bridge or ros.bridge
-        self._types = None
+        super().__init__(bridge)
         self._cmd_pub = None
         self._led_pub = None
-        self._clients = {}
         self._last_msg = 0.0
         self._last_move = 0.0
         self._last_gripper = 0.0
@@ -604,13 +675,10 @@ class RosArm(_Base):
             self._update(connected=False, error=self._bridge.error)
             return
         try:
-            from braco_interfaces.msg import (
-                ArmCommand,
-                ReleasedJoints,
-                ServoTemperatures,
-                ServoVoltages,
-            )
-            from braco_interfaces.srv import GetGripper, ReleaseJoint, TakeControl
+            from braco_interfaces.msg import ArmCommand, ServoTemperatures, ServoVoltages
+            from braco_interfaces.srv import GetGripper, TakeControl
+
+            self._setup_release(node)
         except ImportError as e:
             self._update(
                 connected=False,
@@ -623,15 +691,14 @@ class RosArm(_Base):
         from std_msgs.msg import Bool, ColorRGBA, String
         from std_srvs.srv import SetBool, Trigger
 
-        self._types = {
+        types = {
             'ArmCommand': ArmCommand,
             'ColorRGBA': ColorRGBA,
             'SetBool': SetBool,
-            'Trigger': Trigger,
             'TakeControl': TakeControl,
             'GetGripper': GetGripper,
-            'ReleaseJoint': ReleaseJoint,
         }
+        self._types.update(types)
         node.create_subscription(JointState, '/joint_states', self._on_joint_state, 10)
         node.create_subscription(ServoTemperatures, '/arm/servo_temperatures', self._on_temps, 10)
         node.create_subscription(ServoVoltages, '/arm/servo_voltages', self._on_volts, 10)
@@ -640,21 +707,16 @@ class RosArm(_Base):
         node.create_subscription(Bool, '/arm/read_only', self._on_read_only, latched)
         node.create_subscription(Bool, '/arm/stopped', self._on_stopped, latched)
         node.create_subscription(String, '/arm/control_owner', self._on_control_owner, latched)
-        node.create_subscription(
-            ReleasedJoints, '/arm/released_joints', self._on_released_joints, latched
-        )
         self._cmd_pub = node.create_publisher(ArmCommand, '/arm/command', 10)
         self._led_pub = node.create_publisher(ColorRGBA, '/arm/led', 10)
-        self._clients = {
-            'power_on': node.create_client(Trigger, '/arm/power_on'),
-            'release_servos': node.create_client(Trigger, '/arm/release_servos'),
-            'release_joint': node.create_client(ReleaseJoint, '/arm/release_joint'),
+        clients = {
             'set_gripper': node.create_client(SetBool, '/arm/set_gripper'),
             'get_gripper': node.create_client(GetGripper, '/arm/get_gripper'),
             'set_read_only': node.create_client(SetBool, '/arm/set_read_only'),
             'take_control': node.create_client(TakeControl, '/arm/take_control'),
             'release_stop': node.create_client(Trigger, '/arm/release_stop'),
         }
+        self._clients.update(clients)
 
     # ---- telemetry --------------------------------------------------------------
 
@@ -711,9 +773,6 @@ class RosArm(_Base):
             # Whoever sent the STOP: a move of ours must not go on after the release
             self._cancel()
         self._update(stopped=stopped)
-
-    def _on_released_joints(self, msg):
-        self._set_released(list(msg.released))
 
     def _on_control_owner(self, msg):
         owner = str(msg.data)
@@ -932,24 +991,6 @@ class RosArm(_Base):
         self._service('set_read_only', False)
         self._service('power_on')
         self._update(power_on=True, resting=False)
-
-    def _ask_release(self, name, request):
-        """arm_driver decides: refused during a STOP, while the arm moves or a mission has it."""
-        self._ready()
-        result = self._bridge.call(self._clients[name], request)
-        if not result.success:
-            raise RefusedError(result.message or name + ' refused')
-
-    def release_joint(self, index, free):
-        """Free one joint (index 0-5) to move it by hand, or lock it where it is."""
-        self._ready()
-        request = self._types['ReleaseJoint'].Request(joint=index + 1, release=bool(free))
-        self._ask_release('release_joint', request)  # /arm/released_joints confirms it
-
-    def release_all(self):
-        """Free the six joints where they are: no park, no rest mode."""
-        self._ready()
-        self._ask_release('release_servos', self._types['Trigger'].Request())
 
     def set_rest(self, on):
         """Rest mode on/off without moving: motion is refused, temperatures keep coming."""

@@ -421,6 +421,68 @@ def test_gazebo_pose_stop_and_wake(gz):
         gz.go_to_pose('nope')
 
 
+class FakeReleaseBridge:
+    """braco_simulation's sim_servos: the calls it gets, and a refusal on request."""
+
+    def __init__(self):
+        self.calls = []
+        self.refuse = None
+
+    def call(self, client, request, timeout=5.0):
+        self.calls.append((client, request.__dict__))
+        return FakeMsg(success=self.refuse is None, message=self.refuse or '')
+
+
+@pytest.fixture
+def gz_servos(gz):
+    class Srv:
+        Request = FakeMsg
+
+    gz._bridge = FakeReleaseBridge()
+    gz._types = {'ReleaseJoint': Srv, 'Trigger': Srv}
+    gz._clients = {n: n for n in ('power_on', 'release_servos', 'release_joint')}
+    gz._on_joint_state(FakeJointState(arm.GZ_JOINT_NAMES, [0] * 6))
+    return gz
+
+
+def test_gazebo_release_appears_with_the_simulated_servos(gz_servos):
+    gz = gz_servos
+    assert 'release' not in gz.snapshot()['capabilities']
+    gz.wake_up()
+    assert gz._bridge.calls == []  # a simulation without sim_servos: nothing to lock
+    gz._on_released_joints(FakeMsg(released=[False] * 6))
+    s = gz.snapshot()
+    assert 'release' in s['capabilities'] and s['released'] == [False] * 6
+
+
+def test_gazebo_release_and_lock(gz_servos):
+    gz = gz_servos
+    gz._on_released_joints(FakeMsg(released=[False] * 6))
+    gz.release_joint(3, True)
+    assert gz._bridge.calls == [('release_joint', {'joint': 4, 'release': True})]
+    gz._on_released_joints(FakeMsg(released=[False, False, False, True, False, False]))
+    for move in (lambda: gz.move_joint(0, 10), lambda: gz.go_to_pose('zero')):
+        with pytest.raises(arm.RefusedError, match='J4'):
+            move()
+    assert gz._publisher.sent == []
+    gz.wake_up()
+    gz.release_all()
+    assert [c for c, _ in gz._bridge.calls[1:]] == ['power_on', 'release_servos']
+    gz._bridge.refuse = 'release servos refused: the arm is moving'
+    with pytest.raises(arm.RefusedError, match='moving'):
+        gz.release_all()
+
+
+def test_gazebo_stop_locks_the_free_joints(gz_servos):
+    gz = gz_servos
+    gz.stop_motion()
+    assert gz._bridge.calls == []  # nothing free: a STOP waits for no service
+    gz._on_released_joints(FakeMsg(released=[True] * 6))
+    gz.stop_motion()
+    assert len(gz._publisher.sent) == 2  # the stop goes out first
+    assert gz._bridge.calls == [('power_on', {})]
+
+
 def test_gazebo_commands_need_joint_states(gz):
     with pytest.raises(RuntimeError):
         gz.move_joint(0, 10)
@@ -934,7 +996,7 @@ def test_release_is_not_available_with_every_source(client, monkeypatch):
         hello(ws, 't-dani', 'Dani')
         client.post('/api/control/take', headers=A)
         try:
-            app_module.arm._update(capabilities=['stop', 'poses', 'joints', 'wake'])  # as Gazebo
+            app_module.arm._update(capabilities=['stop', 'poses', 'joints', 'wake'])
             assert client.post('/api/release_all', headers=A).status_code == 501
         finally:
             app_module.arm._update(capabilities=list(app_module.arm.CAPABILITIES))
