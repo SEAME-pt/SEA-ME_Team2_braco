@@ -189,6 +189,7 @@ tr:last-child td { border-bottom: none; }
   font: 600 10px var(--mono); color: #fff; background: var(--jc);
   box-shadow: 0 1px 3px rgba(0, 0, 0, .25); white-space: nowrap;
 }
+.j3d-label.free { outline: 2px solid var(--accent); outline-offset: 1px; }
 .joints { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .joint { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; border-left: 3px solid var(--jc); }
 .joint-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }

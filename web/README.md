@@ -7,7 +7,7 @@ is in sync**: who is online, who controls the arm, what each person did, and the
 | Page | What it shows | Where it comes from |
 |---|---|---|
 | **Home** | arm summary, who is on the page, ROS 2 node health, activity log, current sprint, shortcuts | the other pages |
-| **Arm** | 3D model with the gripper as it is, angles with soft/firmware limits, temperatures, the camera, cartesian pose, 60 s history, activity, protocol table, limits and factory PID | `/ws` + `/model` + `js/specs.js` + `/api/camera/stream` |
+| **Arm** | 3D model with the gripper as it is and each joint marked 🔒 locked or ✋ free, angles with soft/firmware limits, temperatures, the camera, cartesian pose, 60 s history, activity, protocol table, limits and factory PID | `/ws` + `/model` + `js/specs.js` + `/api/camera/stream` |
 | **Control** | moves the arm joint by joint: STOP, Park, Zero, wake up, shared speed, per-joint sliders, release one joint or all, gripper, LED, rest mode, with the camera beside them; activity | `/ws` + `/api/camera/stream` |
 | **Pick & place** | the arm seen from above with its reach (tool pointing down), the pick and the place chosen by clicking or dragging on the map, a `/pick_and_place` goal for braco_mission and its stages and result | `/ws` (`mission`) + `js/kinematics.js` |
 | **ROS 2** | *Health*: arm_driver / temperature_monitor / joystick_teleop up or missing, driver services, `/diagnostics`. *Graph*: every node, topic (with live echo and rate), service and action | the web server's ROS 2 node |
@@ -67,6 +67,8 @@ RViz and Gazebo, with the camera and the gripper. Not the lab bench: the floor i
 - `js/arm-model.js` reads `urdf/braco.urdf` and the meshes from `/model`. It knows only what our URDF uses (fixed,
   revolute and mimic joints, one COLLADA mesh per visual) and throws on anything else.
 - `js/arm3d.js` is the view: joint rings and labels, trail of the tool tip, camera.
+- **The labels say if a joint is locked (🔒) or free to move by hand (✋)**, from `released` in the telemetry, and the
+  ring of a free joint glows. Only the name: the page is not connected to the arm, or does not know.
 - **The fingers follow the gripper** (`gripper_open` in the telemetry, 0 closed to 100 open) and are drawn open while it
   is unknown. Gazebo gives it in `/joint_states`. On the real arm the server asks `/arm/get_gripper` every second, only
   while the arm is still: a read keeps the serial port, and a STOP would wait for it. So there the fingers can be about

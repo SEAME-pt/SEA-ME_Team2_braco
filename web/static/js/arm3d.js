@@ -4,7 +4,8 @@
 // floor is the table surface. The fingers follow the gripper's value, and are open while it is unknown.
 //
 // Each joint has a ring around its axis in the joint's colour (same colours as the joint cards and the
-// chart), red outside the limits, and a floating label. The tool tip (tcp) leaves a fading trail.
+// chart), red outside the limits, and a floating label that also says if the joint is locked (🔒) or free
+// to move by hand (✋). A free joint's ring glows. The tool tip (tcp) leaves a fading trail.
 
 import * as THREE from "three";
 import { loadArmModel } from "./arm-model.js";
@@ -18,6 +19,7 @@ const RINGS = [
   [0.0245, -0.0465], [0.0245, 0.031], [0.0235, 0.0325], [0.0215, -0.033], [0.020, -0.0375], [0.020, -0.0125],
 ];
 const TRAIL_POINTS = 240;
+const LABEL_STEP = 21;                    // px between two labels, one above the other
 const VIEWS = {
   iso: { yaw: 0.75, pitch: 0.34, dist: 10.6 },
   front: { yaw: 0, pitch: 0.04, dist: 10.6 },
@@ -73,12 +75,16 @@ export function createArm3D(container) {
   const ringMats = COLORS.map((c) => new THREE.MeshStandardMaterial({
     color: c, roughness: 0.35, emissive: c, emissiveIntensity: 0.15,
   }));
+  // The glow around the ring of a joint that is free to move by hand, pulsing
+  const glowMats = COLORS.map((c) => new THREE.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false }));
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const free = JOINTS.map(() => false);
   // The URDF is Z-up; the scene is Y-up.
   const robot = new THREE.Group();
   robot.rotation.x = -Math.PI / 2;
   robot.scale.setScalar(SCALE);
   scene.add(robot);
-  let arm = null;       // { joints, gripper, rings, tcp } once the meshes are here
+  let arm = null;       // { joints, gripper, rings, glows, tcp } once the meshes are here
   let disposed = false;
 
   const status = document.createElement("div");
@@ -96,9 +102,14 @@ export function createArm3D(container) {
         link.add(ring);
         return ring;
       });
+      const glows = rings.map((ring, i) => {
+        const glow = new THREE.Mesh(new THREE.TorusGeometry(RINGS[i][0] + 0.004, 0.0075, 16, 64), glowMats[i]);
+        ring.add(glow);
+        return glow;
+      });
       links.tcp.add(new THREE.AxesHelper(0.045));   // red X, green Y, blue Z of the tool
       robot.add(root);
-      arm = { joints: chain, gripper: joints.gripper_controller, rings, tcp: links.tcp };
+      arm = { joints: chain, gripper: joints.gripper_controller, rings, glows, tcp: links.tcp };
       status.remove();
     })
     .catch((e) => {
@@ -208,7 +219,10 @@ export function createArm3D(container) {
 
   function frame() {
     raf = requestAnimationFrame(frame);
+    const pulse = still.matches ? 0.6 : 0.6 + 0.25 * Math.sin(performance.now() / 250);
     for (let i = 0; i < 6; i++) {
+      if (arm) arm.glows[i].visible = free[i];
+      glowMats[i].opacity = pulse;
       current[i] += (target[i] - current[i]) * 0.25;
       arm?.joints[i].setAngle(THREE.MathUtils.degToRad(current[i]));
       const [lo, hi] = JOINT_LIMITS[i];
@@ -239,13 +253,19 @@ export function createArm3D(container) {
     renderer.render(scene, camera);
 
     const w = container.clientWidth, h = container.clientHeight;
+    const placed = [];
     labels.forEach((label, i) => {
       arm?.rings[i].getWorldPosition(tmp).project(camera);
       const visible = showLabels && arm && tmp.z < 1;
       label.style.display = visible ? "" : "none";
       if (visible) {
-        label.style.transform =
-          `translate(${(tmp.x * 0.5 + 0.5) * w + 14}px, ${(-tmp.y * 0.5 + 0.5) * h - 10}px)`;
+        const x = (tmp.x * 0.5 + 0.5) * w + 14, width = label.offsetWidth;
+        let y = (-tmp.y * 0.5 + 0.5) * h - 10;
+        // The wrist joints are close together: a label that would cover an earlier one goes above it
+        for (let hit; (hit = placed.find((p) => x < p.x + p.width + 4 && p.x < x + width + 4
+          && Math.abs(p.y - y) < LABEL_STEP));) y = hit.y - LABEL_STEP;
+        placed.push({ x, y, width });
+        label.style.transform = `translate(${x}px, ${y}px)`;
       }
     });
   }
@@ -257,6 +277,14 @@ export function createArm3D(container) {
       angles.forEach((a, i) => { target[i] = a; });
     },
     setGripper(percent) { gripper.target = percent == null ? 1 : percent / 100; },
+    // Per joint: free to move by hand. null: not known, the label is only the name.
+    setReleased(released) {
+      labels.forEach((label, i) => {
+        free[i] = !!released?.[i];
+        label.textContent = released?.[i] == null ? JOINTS[i] : `${free[i] ? "✋" : "🔒"} ${JOINTS[i]}`;
+        label.classList.toggle("free", free[i]);
+      });
+    },
     setView(name) {
       if (VIEWS[name]) Object.assign(goal, VIEWS[name]);
     },

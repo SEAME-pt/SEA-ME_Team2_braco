@@ -84,7 +84,7 @@ export function render(root) {
             <button data-v="iso" class="active">3D</button><button data-v="front">Front</button><button data-v="side">Side</button><button data-v="top">Top</button>
           </div>
           <div class="tabs" id="a-toggles">
-            <button data-t="labels" class="active" title="Joint names">Joints</button><button data-t="trail" class="active" title="Path of the tool tip">Trail</button>
+            <button data-t="labels" class="active" title="Joint names, locked 🔒 or free to move by hand ✋">Joints</button><button data-t="trail" class="active" title="Path of the tool tip">Trail</button>
           </div>
         </div>
         <div class="hint">drag to rotate · scroll to zoom · double click back to 3D · orange ring = 280 mm reach</div>
@@ -177,6 +177,7 @@ export function render(root) {
 
     arm3d?.setAngles(s.angles);
     arm3d?.setGripper(s.gripper_open);
+    arm3d?.setReleased(s.connected ? s.released : null);
   }));
 
   return () => {
