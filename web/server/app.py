@@ -43,10 +43,12 @@ from .arm import (
     POSES,
     GazeboArm,
     MockArm,
+    RefusedError,
     RestingError,
     RosArm,
     StoppedError,
     check_awake,
+    check_locked,
     check_not_stopped,
 )
 from .camera import BOUNDARY, Camera
@@ -190,7 +192,7 @@ def command(request, action, fn, operator=True):
         return hub.run(cid, action, fn, operator=operator, ip=ip)
     except LockedError as e:
         raise HTTPException(status_code=423, detail=str(e)) from e
-    except (BusyError, MissionBusyError, RestingError, StoppedError) as e:
+    except (BusyError, MissionBusyError, RefusedError, RestingError, StoppedError) as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
@@ -244,7 +246,7 @@ def pose(name: str, request: Request):
 
 @app.post('/api/wake')
 def wake(request: Request):
-    """Leave rest mode and power the servos on. The arm does not move."""
+    """Leave rest mode and power the servos on: every joint locks where it is."""
     command(request, 'wake up', arm.wake_up)
     return {'ok': True}
 
@@ -270,6 +272,36 @@ def joint(index: int, move: JointMove, request: Request):
         lambda: arm.move_joint(index - 1, move.angle, speed),
     )
     return {'ok': True, 'joint': index, 'angle': move.angle, 'speed': speed}
+
+
+class Release(BaseModel):
+    free: bool
+
+
+@app.post('/api/joint/{index}/release')
+def release_joint(index: int, body: Release, request: Request):
+    """Free one joint (1-6) to move it by hand, or lock it again where it is."""
+    if not 1 <= index <= 6:
+        raise HTTPException(status_code=404, detail='joint must be 1-6')
+
+    def run():
+        capable('release')
+        arm.release_joint(index - 1, body.free)
+
+    command(request, 'J{} {}'.format(index, 'released' if body.free else 'locked'), run)
+    return {'ok': True, 'joint': index, 'free': body.free}
+
+
+@app.post('/api/release_all')
+def release_all(request: Request):
+    """Free the six joints where they are, without parking: the arm falls if nobody holds it."""
+
+    def run():
+        capable('release')
+        arm.release_all()
+
+    command(request, 'all joints released', run)
+    return {'ok': True}
 
 
 class Speed(BaseModel):
@@ -374,6 +406,7 @@ def pick_place(body: PickPlaceGoal, request: Request):
             raise RuntimeError(s.get('error') or 'the arm is not connected')
         check_not_stopped(s.get('stopped'))
         check_awake(s.get('resting'))
+        check_locked(s.get('released'))
         hub.lend(cid, MISSION_BORROWER)
         try:
             mission.run(pick, place, body.approach_m, by=hub.name_of(cid), by_id=cid)

@@ -10,6 +10,8 @@ All of them expose start(), snapshot(), stop_motion(), go_to_pose(), move_joint(
 and wake_up() (leave rest, servos on, no movement); RosArm and MockArm also
 set_rest(), set_gripper(), set_led() and release_stop(): their STOP latches like arm_driver's
 (docs/decisions/ADR-0005-stop-latch.md) and snapshot()["stopped"] shows it.
+release_joint() and release_all() free the joints to move them by hand: snapshot()["released"] says
+which are free, and nothing moves the arm until they are locked again (release_joint, wake_up).
 take_control() / release_control() follow the page's control lease: RosArm asks arm_driver
 for the control (docs/decisions/ADR-0002-unique-control.md), the others have nobody to ask.
 snapshot()["capabilities"] tells the page which of these a source supports.
@@ -72,6 +74,9 @@ ROS_RESEND_S = 0.1
 ROS_TOLERANCE_DEG = 2.0
 ROS_MOVE_TIMEOUT = 20.0
 ROS_PARK_SETTLE_S = 0.5  # same pause as `make park` before it releases the servos
+# arm_driver refuses a release while it counts the arm as moving: ask again, like `make park`
+ROS_RELEASE_TRIES = 5
+ROS_RELEASE_RETRY_S = 0.3
 ROS_STATE_TIMEOUT = 0.5  # older /joint_states = no feedback for a move
 ROS_STALE_AFTER = 2.0  # seconds without /joint_states before the page shows "disconnected"
 # /arm/get_gripper: a read keeps arm_driver's serial port ~10 ms, 30 ms at most, and a STOP waits
@@ -86,6 +91,7 @@ DIAG_TEMP_LEVELS = {'ok': 'normal', 'warn': 'warm', 'error': 'hot'}
 ANGLE_PERIOD = 0.2  # 5 Hz
 STATE_PERIOD = 1.0  # power / moving
 TEMP_PERIOD = 2.0  # same as temps_lcd.cpp: temperatures change slowly
+MOCK_MOVE_S = 3.0  # any move of the mock
 MOCK_GRIPPER_S = 1.2  # a full open or close, as on the real gripper
 MOCK_STOP_HOLD_S = 3.0  # like arm_driver's stop_hold_s: the mock's STOP latches the same way
 
@@ -106,6 +112,17 @@ class StoppedError(RuntimeError):
 def check_not_stopped(stopped):
     if stopped:
         raise StoppedError('STOP latched: release the STOP first')
+
+
+class RefusedError(RuntimeError):
+    """The arm's state does not allow it now (a joint is free, the arm moves...)."""
+
+
+def check_locked(released):
+    """A motion command would lock a free joint in the hand of whoever holds it."""
+    free = ['J{}'.format(i) for i, r in enumerate(released or [], 1) if r]
+    if free:
+        raise RefusedError('free to move by hand: {}; lock first'.format(', '.join(free)))
 
 
 def temp_level(celsius):
@@ -160,6 +177,7 @@ class _Base:
             'power_on': None,
             'resting': False,  # rest mode (motion refused): set_rest() sets it, wake_up() clears
             'stopped': False,  # STOP latched (ADR-0005): stop_motion() sets, release_stop() clears
+            'released': None,  # per joint: free to move by hand. None: the source does not say
             'moving': None,
             'gripper': None,  # "open" | "closed" | None (unknown), last commanded
             'gripper_open': None,  # how open it is now, 0 (closed) .. 100 (open); None: not known
@@ -187,6 +205,15 @@ class _Base:
         levels = [temp_level(t) for t in temps] if temps else None
         self._update(temps=temps, temp_levels=levels)
 
+    def _set_released(self, released):
+        before = self.snapshot()['released'] or []
+        fields = {'released': [bool(r) for r in released]}
+        if all(released):
+            fields['power_on'] = False
+        elif any(before):  # some torque is back. All False at the start says nothing: not read
+            fields['power_on'] = True
+        self._update(**fields)
+
     def take_control(self):
         """The page's lease was taken (or is still held). Nobody else to ask here."""
 
@@ -197,7 +224,17 @@ class _Base:
 class MockArm(_Base):
     """Synthetic arm: slow sine waves inside the joint limits, warming servos."""
 
-    CAPABILITIES = ('stop', 'poses', 'joints', 'wake', 'rest', 'gripper', 'led', 'release_stop')
+    CAPABILITIES = (
+        'stop',
+        'poses',
+        'joints',
+        'wake',
+        'rest',
+        'gripper',
+        'led',
+        'release_stop',
+        'release',
+    )
 
     def __init__(self):
         super().__init__()
@@ -209,7 +246,14 @@ class MockArm(_Base):
         self._frozen = None
         self._pose = None  # (angles, started_at, from_angles) while holding a pose
         self._gripper_target = 100.0
-        self._update(mock=True, source='mock', connected=True, power_on=True, gripper_open=100.0)
+        self._update(
+            mock=True,
+            source='mock',
+            connected=True,
+            power_on=True,
+            gripper_open=100.0,
+            released=[False] * 6,
+        )
 
     def start(self):
         threading.Thread(target=self._run, daemon=True).start()
@@ -223,9 +267,9 @@ class MockArm(_Base):
                 angles, moving = self._frozen, False  # resting: servos released
             elif snap['stopped'] or now < self._stopped_until:
                 angles, moving = self._frozen, False
-            elif self._pose and now < self._pose[1] + 3 + POSE_HOLD:
+            elif self._pose and now < self._pose[1] + MOCK_MOVE_S + POSE_HOLD:
                 target, started, origin = self._pose
-                k = min(1.0, (now - started) / 3)
+                k = min(1.0, (now - started) / MOCK_MOVE_S)
                 angles = [round(o + (g - o) * k, 2) for o, g in zip(origin, target)]
                 moving = k < 1.0
             else:
@@ -268,6 +312,7 @@ class MockArm(_Base):
         self._pose = None
         self._stopped_until = time.time() + 5
         self._last_stop = time.time()  # a second STOP restarts the hold
+        self._set_released([False] * 6)  # like the real arm: a stop locks the joints
         self._update(stopped=True)
 
     def release_stop(self):
@@ -285,6 +330,28 @@ class MockArm(_Base):
         s = self.snapshot()
         check_not_stopped(s['stopped'])
         check_awake(s['resting'])
+        check_locked(s['released'])
+
+    def release_joint(self, index, free):
+        s = self.snapshot()
+        if free:
+            self._check_can_release()
+        else:
+            check_awake(s['resting'])
+        released = list(s['released'])
+        released[index] = bool(free)
+        self._set_released(released)
+
+    def release_all(self):
+        self._check_can_release()
+        self._set_released([True] * 6)
+
+    def _check_can_release(self):
+        check_not_stopped(self.snapshot()['stopped'])
+        if self._pose and time.time() < self._pose[1] + MOCK_MOVE_S:
+            raise RefusedError('release refused: the arm is moving')
+        self._pose = None
+        self._stopped_until = math.inf  # no more wandering: still until a new command
 
     def go_to_pose(self, name, speed=POSE_SPEED):
         if name not in POSES:
@@ -300,6 +367,7 @@ class MockArm(_Base):
 
     def wake_up(self):
         check_not_stopped(self.snapshot()['stopped'])
+        self._set_released([False] * 6)
         self._update(power_on=True, resting=False)  # stays where it is
 
     def set_rest(self, on):
@@ -471,9 +539,11 @@ class RosArm(_Base):
         sub  /arm/servo_temperatures  temperatures (valid = false: no answer)
         sub  /arm/read_only           rest mode (latched)
         sub  /arm/stopped             STOP latch (latched, ADR-0005): a running move is cancelled
+        sub  /arm/released_joints     the joints free to move by hand (latched)
         pub  /arm/command             STOP / HALT / ALL_ANGLES, streamed (see ROS_STEP_DEG)
         pub  /arm/led                 Atom LED colour
         srv  /arm/power_on, /arm/release_servos, /arm/set_gripper, /arm/set_read_only
+        srv  /arm/release_joint       frees one joint or locks it again
         srv  /arm/get_gripper         how open the gripper is, every second while the arm is still
         srv  /arm/release_stop        clears the STOP latch (refused for 3 s after the STOP)
 
@@ -488,7 +558,17 @@ class RosArm(_Base):
     on_control_lost(owner) is called (from a ROS thread) when another client takes it.
     """
 
-    CAPABILITIES = ('stop', 'poses', 'joints', 'wake', 'rest', 'gripper', 'led', 'release_stop')
+    CAPABILITIES = (
+        'stop',
+        'poses',
+        'joints',
+        'wake',
+        'rest',
+        'gripper',
+        'led',
+        'release_stop',
+        'release',
+    )
 
     def __init__(self, bridge=None):
         super().__init__()
@@ -524,8 +604,13 @@ class RosArm(_Base):
             self._update(connected=False, error=self._bridge.error)
             return
         try:
-            from braco_interfaces.msg import ArmCommand, ServoTemperatures, ServoVoltages
-            from braco_interfaces.srv import GetGripper, TakeControl
+            from braco_interfaces.msg import (
+                ArmCommand,
+                ReleasedJoints,
+                ServoTemperatures,
+                ServoVoltages,
+            )
+            from braco_interfaces.srv import GetGripper, ReleaseJoint, TakeControl
         except ImportError as e:
             self._update(
                 connected=False,
@@ -545,6 +630,7 @@ class RosArm(_Base):
             'Trigger': Trigger,
             'TakeControl': TakeControl,
             'GetGripper': GetGripper,
+            'ReleaseJoint': ReleaseJoint,
         }
         node.create_subscription(JointState, '/joint_states', self._on_joint_state, 10)
         node.create_subscription(ServoTemperatures, '/arm/servo_temperatures', self._on_temps, 10)
@@ -554,11 +640,15 @@ class RosArm(_Base):
         node.create_subscription(Bool, '/arm/read_only', self._on_read_only, latched)
         node.create_subscription(Bool, '/arm/stopped', self._on_stopped, latched)
         node.create_subscription(String, '/arm/control_owner', self._on_control_owner, latched)
+        node.create_subscription(
+            ReleasedJoints, '/arm/released_joints', self._on_released_joints, latched
+        )
         self._cmd_pub = node.create_publisher(ArmCommand, '/arm/command', 10)
         self._led_pub = node.create_publisher(ColorRGBA, '/arm/led', 10)
         self._clients = {
             'power_on': node.create_client(Trigger, '/arm/power_on'),
             'release_servos': node.create_client(Trigger, '/arm/release_servos'),
+            'release_joint': node.create_client(ReleaseJoint, '/arm/release_joint'),
             'set_gripper': node.create_client(SetBool, '/arm/set_gripper'),
             'get_gripper': node.create_client(GetGripper, '/arm/get_gripper'),
             'set_read_only': node.create_client(SetBool, '/arm/set_read_only'),
@@ -621,6 +711,9 @@ class RosArm(_Base):
             # Whoever sent the STOP: a move of ours must not go on after the release
             self._cancel()
         self._update(stopped=stopped)
+
+    def _on_released_joints(self, msg):
+        self._set_released(list(msg.released))
 
     def _on_control_owner(self, msg):
         owner = str(msg.data)
@@ -725,7 +818,15 @@ class RosArm(_Base):
         ):
             return  # STOP, a newer command or a lost control: do not release a moving arm
         try:
-            self._service('release_servos')
+            for left in reversed(range(ROS_RELEASE_TRIES)):
+                try:
+                    self._ask_release('release_servos', self._types['Trigger'].Request())
+                    break
+                except RefusedError:
+                    if not left:
+                        raise
+                if self._closed.wait(ROS_RELEASE_RETRY_S) or token != self._motion:
+                    return
             self._update(power_on=False)
             self._service('set_read_only', True)
             self._update(resting=True)
@@ -794,6 +895,7 @@ class RosArm(_Base):
         s = self.snapshot()
         check_not_stopped(s['stopped'])
         check_awake(s['resting'])
+        check_locked(s['released'])
 
     def stop_motion(self):
         """The emergency STOP: arm_driver latches it until release_stop()."""
@@ -823,13 +925,31 @@ class RosArm(_Base):
         self._start_move(target, speed)
 
     def wake_up(self):
-        """Leave rest mode and power the servos on. The arm stays where it is."""
+        """Leave rest mode and power the servos on: every joint locks where it is."""
         self._ready()
         check_not_stopped(self.snapshot()['stopped'])
         self._cancel()
         self._service('set_read_only', False)
         self._service('power_on')
         self._update(power_on=True, resting=False)
+
+    def _ask_release(self, name, request):
+        """arm_driver decides: refused during a STOP, while the arm moves or a mission has it."""
+        self._ready()
+        result = self._bridge.call(self._clients[name], request)
+        if not result.success:
+            raise RefusedError(result.message or name + ' refused')
+
+    def release_joint(self, index, free):
+        """Free one joint (index 0-5) to move it by hand, or lock it where it is."""
+        self._ready()
+        request = self._types['ReleaseJoint'].Request(joint=index + 1, release=bool(free))
+        self._ask_release('release_joint', request)  # /arm/released_joints confirms it
+
+    def release_all(self):
+        """Free the six joints where they are: no park, no rest mode."""
+        self._ready()
+        self._ask_release('release_servos', self._types['Trigger'].Request())
 
     def set_rest(self, on):
         """Rest mode on/off without moving: motion is refused, temperatures keep coming."""

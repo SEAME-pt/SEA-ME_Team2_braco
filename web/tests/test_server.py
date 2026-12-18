@@ -895,6 +895,52 @@ def test_operator_only_extras(client):
             client.post('/api/control/release', headers=A)
 
 
+def test_release_joints(client):
+    A = {'X-Client-Id': 't-dani'}
+    free = {'free': True}
+    app_module.arm._pose = None  # no move left by another test
+    with client.websocket_connect('/ws') as ws:
+        hello(ws, 't-dani', 'Dani')
+        assert client.post('/api/joint/4/release', json=free, headers=A).status_code == 423
+        assert client.post('/api/release_all', headers=A).status_code == 423
+        client.post('/api/control/take', headers=A)
+        try:
+            client.post('/api/wake', headers=A)
+            r = client.post('/api/joint/4/release', json=free, headers=A)
+            assert r.json() == {'ok': True, 'joint': 4, 'free': True}
+            released = client.get('/api/status').json()['released']
+            assert released == [False, False, False, True, False, False]
+            for route in ('/api/pose/zero', '/api/pose/park'):
+                r = client.post(route, headers=A)
+                assert r.status_code == 409 and 'J4' in r.json()['detail']
+            r = client.post('/api/pick_place', json=GOAL, headers=A)
+            assert r.status_code == 409 and 'J4' in r.json()['detail']
+            for index in (0, 7):
+                url = '/api/joint/{}/release'.format(index)
+                assert client.post(url, json=free, headers=A).status_code == 404
+            assert client.post('/api/joint/4/release', headers=A).status_code == 422
+            assert client.post('/api/release_all', headers=A).json() == {'ok': True}
+            assert client.get('/api/status').json()['released'] == [True] * 6
+            assert client.post('/api/wake', headers=A).status_code == 200
+            assert client.get('/api/status').json()['released'] == [False] * 6
+        finally:
+            client.post('/api/wake', headers=A)
+            client.post('/api/control/release', headers=A)
+
+
+def test_release_is_not_available_with_every_source(client, monkeypatch):
+    A = {'X-Client-Id': 't-dani'}
+    with client.websocket_connect('/ws') as ws:
+        hello(ws, 't-dani', 'Dani')
+        client.post('/api/control/take', headers=A)
+        try:
+            app_module.arm._update(capabilities=['stop', 'poses', 'joints', 'wake'])  # as Gazebo
+            assert client.post('/api/release_all', headers=A).status_code == 501
+        finally:
+            app_module.arm._update(capabilities=list(app_module.arm.CAPABILITIES))
+            client.post('/api/control/release', headers=A)
+
+
 # ---- pick and place -----------------------------------------------------------------------
 
 GOAL = {

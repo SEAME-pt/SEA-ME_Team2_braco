@@ -69,7 +69,10 @@ class FakeBridge:
     def call(self, client, request, timeout=5.0):
         if client == 'take_control':
             return self._take_control(request)
-        self.calls.append((client, getattr(request, 'data', None)))
+        if client == 'release_joint':
+            self.calls.append((client, (request.joint, request.release)))
+        else:
+            self.calls.append((client, getattr(request, 'data', None)))
         ok = client not in self.fail
         message = '' if ok else client + ' refused'
         return FakeMsg(success=ok, message=message, value=self.gripper if ok else 0)
@@ -126,6 +129,7 @@ def ros_arm():
         'Trigger': FakeSrv,
         'TakeControl': FakeSrv,
         'GetGripper': FakeSrv,
+        'ReleaseJoint': FakeSrv,
     }
     source._cmd_pub = FakePublisher()
     source._led_pub = FakePublisher()
@@ -134,6 +138,7 @@ def ros_arm():
         for n in (
             'power_on',
             'release_servos',
+            'release_joint',
             'set_gripper',
             'get_gripper',
             'set_read_only',
@@ -492,6 +497,84 @@ def test_park_stopped_before_arrival_does_not_release(ros_arm, monkeypatch):
     assert ros_arm.snapshot()['resting'] is False
 
 
+def test_park_asks_again_while_the_driver_counts_the_arm_as_moving(ros_arm, monkeypatch):
+    monkeypatch.setattr(arm, 'ROS_PARK_SETTLE_S', 0.01)
+    monkeypatch.setattr(arm, 'ROS_RELEASE_RETRY_S', 0.05)
+    ros_arm.bridge.fail.add('release_servos')
+    ros_arm.feed(arm.POSES['park'])
+    ros_arm.go_to_pose('park')
+    assert wait_for(lambda: len(ros_arm.bridge.calls) == 2)
+    ros_arm.bridge.fail.clear()
+    assert wait_for(lambda: ros_arm.bridge.calls[-1] == ('set_read_only', True))
+    assert wait_for(lambda: ros_arm.snapshot()['resting'] is True)
+    assert ros_arm.snapshot()['notice'] is None
+
+
+def test_park_tells_when_the_release_is_always_refused(ros_arm, monkeypatch):
+    monkeypatch.setattr(arm, 'ROS_PARK_SETTLE_S', 0.01)
+    monkeypatch.setattr(arm, 'ROS_RELEASE_RETRY_S', 0.01)
+    ros_arm.bridge.fail.add('release_servos')
+    ros_arm.feed(arm.POSES['park'])
+    ros_arm.go_to_pose('park')
+    assert wait_for(lambda: ros_arm.snapshot()['notice'] is not None)
+    assert 'not released' in ros_arm.snapshot()['notice']['text']
+    assert ros_arm.bridge.calls == [('release_servos', None)] * arm.ROS_RELEASE_TRIES
+    assert ros_arm.snapshot()['resting'] is False
+
+
+def test_a_newer_command_ends_the_release_tries_of_park(ros_arm, monkeypatch):
+    monkeypatch.setattr(arm, 'ROS_PARK_SETTLE_S', 0.01)
+    monkeypatch.setattr(arm, 'ROS_RELEASE_RETRY_S', 0.1)
+    ros_arm.bridge.fail.add('release_servos')
+    ros_arm.feed(arm.POSES['park'])
+    ros_arm.go_to_pose('park')
+    assert wait_for(lambda: len(ros_arm.bridge.calls) == 1)
+    ros_arm.stop_motion()
+    ros_arm.bridge.fail.clear()
+    time.sleep(0.3)
+    assert ros_arm.bridge.calls == [('release_servos', None)]
+
+
+def test_release_and_lock_one_joint(ros_arm):
+    ros_arm.feed([0] * 6)
+    assert ros_arm.snapshot()['released'] is None  # not known before the driver says it
+    ros_arm.release_joint(3, True)
+    assert ros_arm.bridge.calls == [('release_joint', (4, True))]  # the driver counts from 1
+    ros_arm._on_released_joints(FakeMsg(released=[False, False, False, True, False, False]))
+    assert ros_arm.snapshot()['released'] == [False, False, False, True, False, False]
+    for move in (lambda: ros_arm.move_joint(0, 10), lambda: ros_arm.go_to_pose('park')):
+        with pytest.raises(arm.RefusedError, match='J4'):
+            move()
+    assert moves(ros_arm) == []
+    ros_arm.release_joint(3, False)
+    assert ros_arm.bridge.calls[-1] == ('release_joint', (4, False))
+    ros_arm._on_released_joints(FakeMsg(released=[False] * 6))
+    ros_arm.move_joint(0, 10)
+    assert wait_for(lambda: moves(ros_arm))
+
+
+def test_release_all_neither_parks_nor_rests(ros_arm):
+    ros_arm.feed([0] * 6)
+    ros_arm._on_released_joints(FakeMsg(released=[False] * 6))
+    assert ros_arm.snapshot()['power_on'] is None  # what was asked so far, not a reading
+    ros_arm.release_all()
+    assert ros_arm.bridge.calls == [('release_servos', None)]
+    ros_arm._on_released_joints(FakeMsg(released=[True] * 6))
+    s = ros_arm.snapshot()
+    assert s['power_on'] is False and s['resting'] is False
+    ros_arm._on_released_joints(FakeMsg(released=[False] * 6))  # power_on, or any stop
+    assert ros_arm.snapshot()['power_on'] is True
+    assert ros_arm._cmd_pub.sent == []
+
+
+def test_a_release_the_driver_refuses_is_an_error(ros_arm):
+    ros_arm.bridge.fail |= {'release_joint', 'release_servos'}
+    with pytest.raises(arm.RefusedError, match='release_joint refused'):
+        ros_arm.release_joint(0, True)
+    with pytest.raises(arm.RefusedError, match='release_servos refused'):
+        ros_arm.release_all()
+
+
 def test_zero_streams_all_angles(ros_arm):
     ros_arm.feed([10] * 6)
     ros_arm.go_to_pose('zero')
@@ -574,6 +657,37 @@ def test_mock_rest_gripper_led():
     mock.wake_up()
     s = mock.snapshot()
     assert s['resting'] is False and s['power_on'] is True
+
+
+def test_mock_release_and_lock():
+    mock = arm.MockArm()
+    mock.release_joint(1, True)
+    assert mock.snapshot()['released'] == [False, True, False, False, False, False]
+    with pytest.raises(arm.RefusedError, match='J2'):
+        mock.move_joint(0, 10)
+    mock.release_joint(1, False)
+    mock.release_all()
+    s = mock.snapshot()
+    assert s['released'] == [True] * 6 and s['power_on'] is False and s['resting'] is False
+    mock.wake_up()
+    assert mock.snapshot()['released'] == [False] * 6
+    mock.move_joint(0, 10)
+    with pytest.raises(arm.RefusedError, match='moving'):
+        mock.release_all()
+
+
+def test_mock_release_like_the_driver_during_a_stop_and_in_rest():
+    mock = arm.MockArm()
+    mock.release_all()
+    mock.stop_motion()
+    assert mock.snapshot()['released'] == [False] * 6  # a stop locks the joints
+    with pytest.raises(arm.StoppedError):
+        mock.release_joint(0, True)
+    mock = arm.MockArm()
+    mock.set_rest(True)
+    mock.release_joint(0, True)
+    with pytest.raises(arm.RestingError):
+        mock.release_joint(0, False)
 
 
 def test_mock_park_does_not_rest():
