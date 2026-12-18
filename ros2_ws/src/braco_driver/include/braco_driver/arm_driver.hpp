@@ -25,6 +25,8 @@
 //   sub  /arm/led                    std_msgs/ColorRGBA (0..1 per channel)
 //   srv  /arm/power_on               std_srvs/Trigger
 //   srv  /arm/release_servos         std_srvs/Trigger
+//   srv  /arm/release_joint          braco_interfaces/ReleaseJoint (free or lock one joint)
+//   pub  /arm/released_joints        braco_interfaces/ReleasedJoints (latched)
 //   srv  /arm/set_gripper            std_srvs/SetBool (true = close)
 //   srv  /arm/get_gripper            braco_interfaces/GetGripper (0 closed .. 100 open)
 //   srv  /arm/set_read_only          std_srvs/SetBool (true = rest mode)
@@ -41,6 +43,13 @@
 // it from another owner and drops that owner's pending motion) and loses it after
 // control_idle_s without motion. power_on, set_gripper and release_servos carry no
 // source: clients call them only while they own the control.
+//
+// Released joints: release_servos frees every joint, release_joint one of them while the others
+// hold. Both are refused while the arm moves and while mission holds the control. A motion command
+// or a stop locks a free joint again (measured, docs/hardware/protocol_commands.md), in the hand of
+// whoever holds it. So while any joint is free, motion is refused and only web and script can
+// take the control: they power the arm on before they move it. power_on locks every joint,
+// release_joint one; any stop sent to the arm locks them too.
 //
 // Rest mode (read_only): motion, gripper and power_on are refused, but the
 // serial loop keeps publishing angles and temperatures, so the arm can cool
@@ -93,9 +102,11 @@
 
 #include "braco_driver/control.hpp"
 #include "braco_interfaces/msg/arm_command.hpp"
+#include "braco_interfaces/msg/released_joints.hpp"
 #include "braco_interfaces/msg/servo_temperatures.hpp"
 #include "braco_interfaces/msg/servo_voltages.hpp"
 #include "braco_interfaces/srv/get_gripper.hpp"
+#include "braco_interfaces/srv/release_joint.hpp"
 #include "braco_interfaces/srv/take_control.hpp"
 #include "mycobot.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -138,6 +149,8 @@ private:
   using ServoTemperatures = braco_interfaces::msg::ServoTemperatures;
   using ServoVoltages = braco_interfaces::msg::ServoVoltages;
   using GetGripper = braco_interfaces::srv::GetGripper;
+  using ReleaseJoint = braco_interfaces::srv::ReleaseJoint;
+  using ReleasedJoints = braco_interfaces::msg::ReleasedJoints;
   using TakeControl = braco_interfaces::srv::TakeControl;
 
   struct Target
@@ -168,6 +181,14 @@ private:
   bool refuseInRest(bool & success, std::string & message, const char * what);
   // True (and the response filled in) when the inactive state or the STOP latch refuses `what`.
   bool refuseWhileStopped(bool & success, std::string & message, const char * what);
+  // True (and the response filled in) when a release is refused: STOP latched, inactive, mission
+  // in control, or the arm moving (a motion or stop sent after the release would lock it again).
+  bool refuseRelease(bool & success, std::string & message, const char * what);
+  void onReleaseJoint(const ReleaseJoint::Request & req, ReleaseJoint::Response & res);
+  // Records which joints are free (bit 0 = J1) and publishes a change. With serial_mutex_ held,
+  // right after the command that freed or locked them, so serviceCommands never sees an old value.
+  void setReleased(uint8_t joints);
+  void publishReleased();
   // A STOP from anyone: stop, drop pending motion, free the control, latch.
   void latchStop(const std::string & source);
   void releaseStop(bool & success, std::string & message);
@@ -184,6 +205,8 @@ private:
   void runSerial(bool & success, std::string & message, const char * what, F action);
 
   void stopSerialThread();
+  // The stop frame, with serial_mutex_ held. It also locks the released joints
+  void sendStop();
   // Sends a stop now, if the port is open; logs a failure
   void stopArm();
 
@@ -208,6 +231,8 @@ private:
   std::atomic<bool> active_{false};    // lifecycle state active: motion allowed
   std::atomic<bool> read_only_{false};
   std::atomic<bool> stopped_{false};   // STOP latch; written under state_mutex_ (ADR-0005)
+
+  std::atomic<uint8_t> released_{0};   // free joints, bit 0 = J1; written by setReleased()
 
   bool stop_requested_ = false;
   std::map<int, Target> pending_joints_;
@@ -245,6 +270,8 @@ private:
   rclcpp::Subscription<std_msgs::msg::ColorRGBA>::SharedPtr led_sub_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr power_srv_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr release_srv_;
+  rclcpp::Service<ReleaseJoint>::SharedPtr release_joint_srv_;
+  rclcpp::Publisher<ReleasedJoints>::SharedPtr released_pub_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr gripper_srv_;
   rclcpp::Service<GetGripper>::SharedPtr get_gripper_srv_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr read_only_srv_;

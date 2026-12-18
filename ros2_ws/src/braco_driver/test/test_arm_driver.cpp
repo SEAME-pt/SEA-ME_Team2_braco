@@ -41,6 +41,8 @@ using braco_interfaces::msg::JointTarget;
 using braco_interfaces::msg::ServoTemperatures;
 using braco_interfaces::msg::ServoVoltages;
 using braco_interfaces::srv::GetGripper;
+using braco_interfaces::msg::ReleasedJoints;
+using braco_interfaces::srv::ReleaseJoint;
 using braco_interfaces::srv::TakeControl;
 using lifecycle_msgs::msg::State;
 using mycobot::fake::PtyArm;
@@ -132,6 +134,16 @@ protected:
         std::lock_guard<std::mutex> lock(mutex_);
         stopped_.push_back(msg.data);
       });
+    released_sub_ = client_->create_subscription<ReleasedJoints>(
+      "arm/released_joints", latched, [this](const ReleasedJoints & msg) {
+        std::string free;
+        for (size_t i = 0; i < msg.released.size(); ++i) {
+          if (msg.released[i]) {free += std::to_string(i + 1);}
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        released_.push_back(free);
+      });
+    release_joint_client_ = client_->create_client<ReleaseJoint>("arm/release_joint");
     release_stop_client_ = client_->create_client<Trigger>("arm/release_stop");
     take_client_ = client_->create_client<TakeControl>("arm/take_control");
     power_client_ = client_->create_client<Trigger>("arm/power_on");
@@ -185,6 +197,14 @@ protected:
   GetGripper::Response::SharedPtr getGripper()
   {
     return call<GetGripper>(get_gripper_client_, std::make_shared<GetGripper::Request>());
+  }
+
+  ReleaseJoint::Response::SharedPtr releaseJoint(int joint, bool release = true)
+  {
+    auto req = std::make_shared<ReleaseJoint::Request>();
+    req->joint = static_cast<uint8_t>(joint);
+    req->release = release;
+    return call<ReleaseJoint>(release_joint_client_, req);
   }
 
   void sendJoints(const std::string & source, const std::vector<JointTarget> & targets)
@@ -242,6 +262,17 @@ protected:
     return owners_.empty() ? "?" : owners_.back();
   }
 
+  // The free joints in the last /arm/released_joints, e.g. "46"; "?" none yet
+  std::string lastReleased()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return released_.empty() ? "?" : released_.back();
+  }
+  bool waitReleased(const std::string & joints)
+  {
+    return waitUntil([&] {return lastReleased() == joints;});
+  }
+
   // Last /arm/stopped value: -1 none yet, 0 false, 1 true
   int lastStopped()
   {
@@ -262,6 +293,7 @@ protected:
   std::vector<std::string> owners_;
   std::vector<bool> read_only_;
   std::vector<bool> stopped_;
+  std::vector<std::string> released_;
 
   rclcpp::Publisher<ArmCommand>::SharedPtr command_pub_;
   rclcpp::Publisher<std_msgs::msg::ColorRGBA>::SharedPtr led_pub_;
@@ -271,6 +303,8 @@ protected:
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr owner_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr read_only_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr stopped_sub_;
+  rclcpp::Subscription<ReleasedJoints>::SharedPtr released_sub_;
+  rclcpp::Client<ReleaseJoint>::SharedPtr release_joint_client_;
   rclcpp::Client<Trigger>::SharedPtr release_stop_client_;
   rclcpp::Client<TakeControl>::SharedPtr take_client_;
   rclcpp::Client<Trigger>::SharedPtr power_client_;
@@ -596,6 +630,137 @@ TEST_F(ArmDriverTest, StopLatchesUntilReleasedAfterTheHold)
   ASSERT_TRUE(take("web")->success);
   sendJoints("web", {target(1, 15)});
   EXPECT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 2;}));
+}
+
+// ---- Released joints --------------------------------------------------------------
+
+TEST_F(ArmDriverTest, ReleaseAndLockOneJoint)
+{
+  start();
+  ASSERT_TRUE(waitReleased(""));
+  EXPECT_TRUE(releaseJoint(4)->success);
+  EXPECT_TRUE(releaseJoint(6)->success);
+  EXPECT_TRUE(waitReleased("46"));
+  const auto freed = arm_->received(protocol::RELEASE_SERVO);
+  ASSERT_EQ(freed.size(), 2u);
+  EXPECT_EQ(freed[0].data, mycobot::fake::Bytes{4});
+  EXPECT_EQ(freed[1].data, mycobot::fake::Bytes{6});
+
+  EXPECT_TRUE(releaseJoint(4, false)->success);
+  EXPECT_TRUE(waitReleased("6"));
+  const auto locked = arm_->received(protocol::FOCUS_SERVO);
+  ASSERT_EQ(locked.size(), 1u);
+  EXPECT_EQ(locked[0].data, mycobot::fake::Bytes{4});
+
+  for (const int joint : {0, 7}) {
+    EXPECT_FALSE(releaseJoint(joint)->success);
+    EXPECT_FALSE(releaseJoint(joint, false)->success);
+  }
+  EXPECT_EQ(frames(protocol::RELEASE_SERVO), 2u);
+  EXPECT_EQ(frames(protocol::FOCUS_SERVO), 1u);
+}
+
+TEST_F(ArmDriverTest, MotionIsRefusedWhileAJointIsFree)
+{
+  start();
+  ASSERT_TRUE(take("web")->success);
+  ASSERT_TRUE(releaseJoint(4)->success);
+  sendJoints("web", {target(1, 5)});   // another joint: still refused
+  sendAll("web", {5, 0, 0, 0, 0, 0});
+  std::this_thread::sleep_for(300ms);
+  EXPECT_EQ(frames(protocol::SEND_ANGLE), 0u);
+  EXPECT_EQ(frames(protocol::SEND_ANGLES), 0u);
+  EXPECT_EQ(lastReleased(), "4");
+
+  ASSERT_TRUE(releaseJoint(4, false)->success);
+  std::this_thread::sleep_for(200ms);
+  EXPECT_EQ(frames(protocol::SEND_ANGLE), 0u);   // the refused targets were not kept
+  sendJoints("web", {target(1, 5)});
+  EXPECT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 1;}));
+}
+
+TEST_F(ArmDriverTest, PowerOnLocksEveryJoint)
+{
+  start();
+  ASSERT_TRUE(trigger(release_client_)->success);
+  ASSERT_TRUE(waitReleased("123456"));
+  ASSERT_TRUE(trigger(power_client_)->success);
+  EXPECT_TRUE(waitReleased(""));
+}
+
+TEST_F(ArmDriverTest, OnlyWebAndScriptTakeTheControlOfAFreeArm)
+{
+  start();
+  ASSERT_TRUE(releaseJoint(2)->success);
+  for (const char * source : {"joystick", "mission"}) {
+    const auto r = take(source, true);   // not even force
+    EXPECT_FALSE(r->success) << source;
+    EXPECT_NE(r->message.find("joints released"), std::string::npos) << r->message;
+  }
+  EXPECT_TRUE(take("web")->success);
+  EXPECT_TRUE(take("web", false, true)->success);
+  EXPECT_TRUE(take("script", true)->success);
+  EXPECT_TRUE(take("script", false, true)->success);
+  ASSERT_TRUE(releaseJoint(2, false)->success);
+  EXPECT_TRUE(take("mission")->success);
+}
+
+TEST_F(ArmDriverTest, ReleaseIsRefusedWhileTheArmMoves)
+{
+  start({rclcpp::Parameter("command_timeout_ms", 800)});
+  ASSERT_TRUE(take("web")->success);
+  sendJoints("web", {target(1, 5)});
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::SEND_ANGLE) == 1;}));
+  EXPECT_EQ(releaseJoint(6)->message, "release joint 6 refused: the arm is moving");
+  EXPECT_EQ(trigger(release_client_)->message, "release servos refused: the arm is moving");
+  EXPECT_EQ(frames(protocol::RELEASE_SERVO), 0u);
+  EXPECT_EQ(frames(protocol::RELEASE_ALL_SERVOS), 0u);
+
+  // The watchdog stopped it: free now, and no late stop locks it again
+  ASSERT_TRUE(waitUntil([this] {return frames(protocol::STOP) == 1;}));
+  ASSERT_TRUE(waitUntil([this] {return releaseJoint(6)->success;}));
+  std::this_thread::sleep_for(1s);
+  EXPECT_EQ(frames(protocol::STOP), 1u);
+  EXPECT_EQ(lastReleased(), "6");
+}
+
+TEST_F(ArmDriverTest, ReleaseIsRefusedWhileAMissionHoldsTheControl)
+{
+  start();
+  ASSERT_TRUE(take("mission")->success);
+  EXPECT_EQ(releaseJoint(6)->message, "release joint 6 refused: a mission holds the control");
+  EXPECT_FALSE(trigger(release_client_)->success);
+  ASSERT_TRUE(take("mission", false, true)->success);
+  EXPECT_TRUE(releaseJoint(6)->success);
+}
+
+TEST_F(ArmDriverTest, AStopLocksTheFreeJointsAndRefusesARelease)
+{
+  start({rclcpp::Parameter("stop_hold_s", 0.0)});
+  ASSERT_TRUE(releaseJoint(3)->success);
+  ASSERT_TRUE(waitReleased("3"));
+  sendType("", ArmCommand::HALT);
+  EXPECT_TRUE(waitReleased(""));
+
+  ASSERT_TRUE(waitUntil([this] {return releaseJoint(3)->success;}));
+  ASSERT_TRUE(waitReleased("3"));
+  sendType("", ArmCommand::STOP);
+  EXPECT_TRUE(waitReleased(""));
+  const size_t released = frames(protocol::RELEASE_SERVO);
+  const std::string latched = " refused: STOP latched (make resume, or call arm/release_stop)";
+  EXPECT_EQ(releaseJoint(3)->message, "release joint 3" + latched);
+  EXPECT_EQ(releaseJoint(3, false)->message, "lock joint 3" + latched);
+  EXPECT_EQ(frames(protocol::RELEASE_SERVO), released);
+}
+
+TEST_F(ArmDriverTest, RestModeAllowsAReleaseButNotALock)
+{
+  start();
+  ASSERT_TRUE(setBool(rest_client_, true)->success);
+  EXPECT_TRUE(releaseJoint(5)->success);
+  EXPECT_FALSE(releaseJoint(5, false)->success);
+  EXPECT_EQ(frames(protocol::FOCUS_SERVO), 0u);
+  EXPECT_TRUE(waitReleased("5"));
 }
 
 TEST_F(ArmDriverTest, HaltStopsWithoutLatching)

@@ -20,10 +20,12 @@ crash independently while the port keeps a single owner. It never powers the arm
 | pub | `/arm/read_only` | `std_msgs/Bool`, latched: rest mode on/off |
 | pub | `/arm/control_owner` | `std_msgs/String`, latched: who may move the arm (`""` = free) |
 | pub | `/arm/stopped` | `std_msgs/Bool`, latched: STOP latch on/off |
+| pub | `/arm/released_joints` | `braco_interfaces/ReleasedJoints`, latched: the joints that move by hand |
 | sub | `/arm/command` | `braco_interfaces/ArmCommand` |
 | sub | `/arm/led` | `std_msgs/ColorRGBA` |
 | srv | `/arm/take_control` | `braco_interfaces/TakeControl` |
 | srv | `/arm/power_on`, `/arm/release_servos`, `/arm/release_stop` | `std_srvs/Trigger` |
+| srv | `/arm/release_joint` | `braco_interfaces/ReleaseJoint`: free one joint, or lock it again |
 | srv | `/arm/set_gripper`, `/arm/set_read_only` | `std_srvs/SetBool` |
 | srv | `/arm/get_gripper` | `braco_interfaces/GetGripper`: how open the gripper is |
 
@@ -50,6 +52,25 @@ control. The rule is `ControlLease` (`include/braco_driver/control.hpp`), tested
 ros2 topic echo /arm/control_owner
 ros2 service call /arm/take_control braco_interfaces/srv/TakeControl "{source: script, force: true}"
 ros2 service call /arm/take_control braco_interfaces/srv/TakeControl "{source: script, release: true}"
+```
+
+**Released joints:** `/arm/release_servos` frees every joint and `/arm/release_joint` one, while the others hold. Hold
+the arm first: a free joint drops under gravity.
+
+| | Rule |
+|---|---|
+| Release refused | STOP latched, node inactive, the arm moving (until the watchdog's stop, ~300 ms after the last command), or `mission` in control |
+| While any joint is free | Motion is ignored, and `take_control` is refused for `joystick` and `mission`, even with `force`. `web` and `script` can take it, to power the arm on |
+| Locked again by | `/arm/power_on` (every joint), `/arm/release_joint` with `release: false` (one; refused in rest mode, like power on), or any stop sent to the arm |
+
+A motion command or a stop locks a free joint by itself, in the hand of whoever holds it
+([measured](../../../docs/hardware/protocol_commands.md#releasing-one-servo)): that is why motion is refused. The next
+motion starts from the measured pose: the joints lock where they are, and nothing refused is kept.
+`/arm/released_joints` is what the driver was asked, not a reading: it starts all `false`, also if the arm was left free.
+
+```bash
+ros2 service call /arm/release_joint braco_interfaces/srv/ReleaseJoint "{joint: 4, release: true}"
+ros2 topic echo --once /arm/released_joints
 ```
 
 **Gripper:** `/arm/set_gripper` answers once the command is sent, with the gripper still moving (about 1.2 s).

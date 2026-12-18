@@ -39,6 +39,9 @@ constexpr auto GRIPPER_READ_TIMEOUT = 30ms;   // a read takes ~10 ms, 15 ms at m
 constexpr double DEG_TO_RAD = M_PI / 180.0;
 constexpr const char * INACTIVE =
   " refused: arm_driver inactive (ros2 lifecycle set /arm_driver activate)";
+constexpr uint8_t ALL_JOINTS = 0x3F;   // J1..J6, one bit each
+constexpr const char * JOINTS_FREE =
+  "joints released: lock them first (arm/power_on or make zero, hold the arm)";
 constexpr const char * LATCHED = " refused: STOP latched (make resume, or call arm/release_stop)";
 
 // True when every angle of a motion command is a finite number. The library refuses NaN
@@ -122,6 +125,10 @@ ArmDriver::CallbackReturn ArmDriver::on_configure(const rclcpp_lifecycle::State 
       releaseStop(res->success, res->message);
     });
 
+  released_pub_ = plainPublisher<ReleasedJoints>(
+    "arm/released_joints", rclcpp::QoS(1).transient_local());
+  publishReleased();
+
   read_only_pub_ = plainPublisher<std_msgs::msg::Bool>(
     "arm/read_only", rclcpp::QoS(1).transient_local());
   setReadOnly(get_parameter("read_only").as_bool());
@@ -158,18 +165,31 @@ ArmDriver::CallbackReturn ArmDriver::on_configure(const rclcpp_lifecycle::State 
     [this](std_srvs::srv::Trigger::Request::ConstSharedPtr,
     std_srvs::srv::Trigger::Response::SharedPtr res) {
       if (refuseInRest(res->success, res->message, "power on")) {return;}
-      runSerial(res->success, res->message, "power on", [this]() {mc_->powerOn();});
+      runSerial(
+        res->success, res->message, "power on",
+        [this]() {
+          mc_->powerOn();
+          setReleased(0);
+        });
     });
   release_srv_ = create_service<std_srvs::srv::Trigger>(
     "arm/release_servos",
     [this](std_srvs::srv::Trigger::Request::ConstSharedPtr,
     std_srvs::srv::Trigger::Response::SharedPtr res) {
       // Free joints drop under gravity: that is motion too
-      if (refuseWhileStopped(res->success, res->message, "release servos")) {return;}
-      clearPending();
+      if (refuseRelease(res->success, res->message, "release servos")) {return;}
       runSerial(
         res->success, res->message, "release servos",
-        [this]() {mc_->releaseAllServos();});
+        [this]() {
+          mc_->releaseAllServos();
+          setReleased(ALL_JOINTS);
+          std::this_thread::sleep_for(command_gap_);
+        });
+    });
+  release_joint_srv_ = create_service<ReleaseJoint>(
+    "arm/release_joint",
+    [this](ReleaseJoint::Request::ConstSharedPtr req, ReleaseJoint::Response::SharedPtr res) {
+      onReleaseJoint(*req, *res);
     });
   gripper_srv_ = create_service<std_srvs::srv::SetBool>(
     "arm/set_gripper",
@@ -248,6 +268,7 @@ ArmDriver::CallbackReturn ArmDriver::on_cleanup(const rclcpp_lifecycle::State &)
   led_sub_.reset();
   power_srv_.reset();
   release_srv_.reset();
+  release_joint_srv_.reset();
   gripper_srv_.reset();
   get_gripper_srv_.reset();
   read_only_srv_.reset();
@@ -259,6 +280,7 @@ ArmDriver::CallbackReturn ArmDriver::on_cleanup(const rclcpp_lifecycle::State &)
   read_only_pub_.reset();
   owner_pub_.reset();
   stopped_pub_.reset();
+  released_pub_.reset();
   mc_.reset();
   RCLCPP_INFO(get_logger(), "unconfigured: serial port closed");
   return CallbackReturn::SUCCESS;
@@ -293,13 +315,19 @@ void ArmDriver::stopSerialThread()
   if (serial_thread_.joinable()) {serial_thread_.join();}
 }
 
+void ArmDriver::sendStop()
+{
+  mc_->stop();
+  moving_ = false;
+  setReleased(0);
+}
+
 void ArmDriver::stopArm()
 {
   if (!mc_) {return;}   // port not open
   try {
     std::lock_guard<std::mutex> lock(serial_mutex_);
-    mc_->stop();
-    moving_ = false;
+    sendStop();
     RCLCPP_INFO(get_logger(), "arm stopped");
   } catch (const std::exception & e) {
     RCLCPP_ERROR(get_logger(), "could not send stop: %s", e.what());
@@ -339,6 +367,70 @@ bool ArmDriver::refuseInRest(bool & success, std::string & message, const char *
   message = std::string(what) + " refused: rest mode (call arm/set_read_only false)";
   RCLCPP_WARN(get_logger(), "%s", message.c_str());
   return true;
+}
+
+bool ArmDriver::refuseRelease(bool & success, std::string & message, const char * what)
+{
+  if (refuseWhileStopped(success, message, what)) {return true;}
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (control_.owner() == "mission") {
+      message = std::string(what) + " refused: a mission holds the control";
+    } else if (moving_ || stop_requested_ || pending_all_ || !pending_joints_.empty()) {
+      message = std::string(what) + " refused: the arm is moving";
+    } else {
+      return false;
+    }
+  }
+  success = false;
+  RCLCPP_WARN(get_logger(), "%s", message.c_str());
+  return true;
+}
+
+void ArmDriver::onReleaseJoint(const ReleaseJoint::Request & req, ReleaseJoint::Response & res)
+{
+  const std::string what =
+    (req.release ? "release joint " : "lock joint ") + std::to_string(req.joint);
+  if (req.joint < 1 || req.joint > 6) {
+    res.success = false;
+    res.message = what + " refused: the joints are 1 to 6";
+    RCLCPP_WARN(get_logger(), "%s", res.message.c_str());
+    return;
+  }
+  // Rest mode keeps the servos cool: no torque back on, as for power_on
+  if (req.release ? refuseRelease(res.success, res.message, what.c_str()) :
+    refuseInRest(res.success, res.message, what.c_str()))
+  {
+    return;
+  }
+  const auto bit = static_cast<uint8_t>(1u << (req.joint - 1));
+  runSerial(
+    res.success, res.message, what.c_str(),
+    [this, &req, bit]() {
+      if (req.release) {
+        mc_->releaseServo(req.joint);
+        setReleased(released_ | bit);
+      } else {
+        mc_->focusServo(req.joint);
+        setReleased(released_ & ~bit);
+      }
+      std::this_thread::sleep_for(command_gap_);
+    });
+}
+
+void ArmDriver::setReleased(uint8_t joints)
+{
+  if (released_.exchange(joints) != joints) {publishReleased();}
+}
+
+void ArmDriver::publishReleased()
+{
+  if (!released_pub_) {return;}
+  ReleasedJoints msg;
+  for (size_t i = 0; i < msg.released.size(); ++i) {
+    msg.released[i] = (released_ >> i) & 1u;
+  }
+  released_pub_->publish(msg);
 }
 
 void ArmDriver::publishOwner(const std::string & owner)
@@ -427,6 +519,8 @@ void ArmDriver::onTakeControl(const TakeControl::Request & req, TakeControl::Res
 {
   std::string owner;
   bool changed = false;
+  // zero, park and the page's wake up lock the joints before they move; the others do not
+  const bool powers_on_first = req.source == "web" || req.source == "script";
   {
     std::lock_guard<std::mutex> lock(state_mutex_);
     if (!req.release && (!active_ || stopped_)) {
@@ -434,6 +528,11 @@ void ArmDriver::onTakeControl(const TakeControl::Request & req, TakeControl::Res
       res.success = false;
       res.owner = control_.owner();
       res.message = std::string("take control") + (!active_ ? INACTIVE : LATCHED);
+    } else if (!req.release && released_ != 0 && !powers_on_first) {
+      // Its motion would be refused, and the arm may be in someone's hands
+      res.success = false;
+      res.owner = control_.owner();
+      res.message = std::string("take control refused: ") + JOINTS_FREE;
     } else if (req.release) {
       res.success = control_.release(req.source) || control_.owner().empty();
       res.owner = control_.owner();
@@ -466,7 +565,7 @@ void ArmDriver::onTakeControl(const TakeControl::Request & req, TakeControl::Res
     RCLCPP_INFO(
       get_logger(), "control: %s (%s)",
       owner.empty() ? "free" : owner.c_str(), res.message.c_str());
-  } else if (!res.success && (!active_ || stopped_)) {
+  } else if (!res.success && (!active_ || stopped_ || released_ != 0)) {
     // A held stick asks again after every answer while refused
     RCLCPP_WARN_THROTTLE(
       get_logger(), *get_clock(), 2000, "take_control from '%s': %s", req.source.c_str(),
@@ -524,6 +623,12 @@ void ArmDriver::onCommand(const ArmCommand & msg)
     RCLCPP_WARN_THROTTLE(
       get_logger(), *get_clock(), 5000,
       "rest mode: motion ignored (make resume or call arm/set_read_only false)");
+    return;
+  }
+  if (released_ != 0) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), *get_clock(), 2000, "motion from '%s' ignored: %s", msg.source.c_str(),
+      JOINTS_FREE);
     return;
   }
   std::lock_guard<std::mutex> lock(state_mutex_);
@@ -676,8 +781,7 @@ bool ArmDriver::serviceCommands()
 
   std::lock_guard<std::mutex> lock(serial_mutex_);
   if (stop) {
-    mc_->stop();
-    moving_ = false;
+    sendStop();
     std::this_thread::sleep_for(command_gap_);
   }
   if (led) {
@@ -686,6 +790,8 @@ bool ArmDriver::serviceCommands()
   }
   // Checked under serial_mutex_: a target taken before a deactivate never follows its stop
   if (!active_) {return false;}
+  // Likewise a target taken before a release: it would lock the joint again
+  if (released_ != 0) {return false;}
   if (!all && !joint) {return false;}
   if (all) {
     mc_->sendAngles(all->angles, all->speed);
@@ -795,8 +901,7 @@ void ArmDriver::checkWatchdog()
       get_logger(), "no motion command for %d ms: stopping the arm",
       static_cast<int>(command_timeout_.count()));
     std::lock_guard<std::mutex> lock(serial_mutex_);
-    mc_->stop();
-    moving_ = false;
+    sendStop();
     std::this_thread::sleep_for(command_gap_);
   }
 }
