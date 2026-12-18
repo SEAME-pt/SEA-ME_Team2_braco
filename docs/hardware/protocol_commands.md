@@ -49,6 +49,8 @@ Codes from `pymycobot`'s `ProtocolCode`. The column "arm_driver" marks what the 
 | `0x11` | `powerOff()` | Turns the motors off | |
 | `0x12` | `isPowerOn()` | Are the motors on? | |
 | `0x13` | `releaseAllServos()` | Frees the joints (move them by hand) | yes |
+| `0x56` | `releaseServo(joint)` | Frees one joint, 1..6 | |
+| `0x57` | `focusServo(joint)` | Locks one joint again, 1..6 | |
 | `0x20` | `getAngles()` | Reads the six angles (12 bytes) | yes |
 | `0x21` | `sendAngle(joint, angle, speed)` | Moves one joint | yes |
 | `0x22` | `sendAngles(angles, speed)` | Moves all six joints | yes |
@@ -62,8 +64,8 @@ Codes from `pymycobot`'s `ProtocolCode`. The column "arm_driver" marks what the 
 | `0xE3` | `getVoltages()` | Six servo supply voltages | yes |
 | `0xE5` | `getTemps()` | Six servo temperatures (°C) | yes |
 
-- `0x52`, `0x53`, `0xE3` and `0xE5` are marked **"verify"** in `mycobot.hpp`: check them against your pymycobot
-  version (`grep -nE "= 0x" .../pymycobot/common.py`) before relying on new uses.
+- `0x52`, `0x53`, `0x56`, `0x57`, `0xE3` and `0xE5` are marked **"verify"** in `mycobot.hpp`: check them
+  against your pymycobot version (`grep -nE "= 0x" .../pymycobot/common.py`) before relying on new uses.
 - Motion is **fire-and-forget**: the arm does not confirm a move. Read `getAngles()` to know where it is.
 - **Pause after a gripper command** (`0x66`): a request sent right behind it can make the arm lose the command, and
   often gets no reply itself. `arm_driver` waits `command_gap_ms` (25 ms).
