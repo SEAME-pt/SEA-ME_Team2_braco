@@ -34,6 +34,9 @@ on_stop() {
 trap on_stop TERM INT
 
 echo "arm_routine: starting the arm nodes (sim:=$SIM)"
+# Job control: without it bash starts a background command with SIGINT ignored, ros2 launch keeps it
+# ignored, and the stop above did nothing: Docker killed the container after its 20 s, every time.
+set -m
 ros2 launch braco_bringup braco.launch.py sim:="$SIM" "$@" &
 launch_pid=$!
 

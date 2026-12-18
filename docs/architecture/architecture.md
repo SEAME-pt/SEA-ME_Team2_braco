@@ -2,7 +2,7 @@
 
 How the braco software is built today: layers, nodes, topics, packages and deployment. If the code and this document disagree, the code wins. CPU and memory: [resources.md](resources.md). Timing: [timing-budget.md](timing-budget.md).
 
-Last checked against the code: **2026-12-16**.
+Last checked against the code: **2026-12-17**.
 
 **Contents:** [Principles](#1-principles) · [Layers](#2-layers) · [Nodes and devices](#3-nodes-and-devices) · [Topics and services](#4-topics-and-services) · [Control of the arm](#5-control-of-the-arm) · [Packages](#6-packages) · [Deployment](#7-deployment) · [Launch and parameters](#8-launch-and-parameters) · [MoveIt 2, simulation and the real arm](#9-moveit-2-simulation-and-the-real-arm) · [Status](#10-status) · [Changing the architecture](#11-changing-the-architecture)
 
@@ -203,9 +203,10 @@ braco_camera braco_hardware braco_workcell ──► braco_description
 - Same image family (ROS 2 Lyrical, Ubuntu 26.04) and workspace on every machine. `dev` builds; the system container runs what was built.
 - **Planning stays off the Jetson:** MoveIt 2 and the mission run on the Pi (`mission`) and reach the arm over the cable. Never on a PC: a second `move_group` on domain 22 would send goals to the same `arm_controller`, and a PC cannot see the Pi's nodes to check for one, so `make moveit` refuses everywhere. A PC runs MoveIt only on its simulation (`make up SIM=1`).
 - **The Pi** ([ADR-0007](../decisions/ADR-0007-jetson-raspberry-pi-link.md)) is joined to the Jetson by a cable ([network.md](../hardware/network.md)). `make setup` detects it (`ROLE=rasp`), and `make` adds `compose/rasp.yml` to every compose command there, so both its containers use the cable-only Fast DDS profile. Checked on 2026-12-10 (Raspberry Pi 5 and the Jetson Nano with the real arm, no motion): from a fresh `make setup` and `make up`, the domain check passes, `move_group` and `move_to_pose` start, and the page on the Pi reads the arm.
-- **Start order (Jetson and Pi):** any. `mission` first waits for `/joint_states` from the Jetson (a log line every 10 s, no time limit), then runs the domain check and starts `move_group` and `move_to_pose`. If either of them exits, the container stops. `make up` on the Pi waits for `move_group`'s `/move_action` (`UP_TIMEOUT`). `make boot-on` installs `braco.service` on either board: `real` on the Jetson, `mission` on the Pi (with `compose/rasp.yml`). At boot it first waits for chrony to set the clock, 60 s at most, then starts anyway with a warning ([boot order](../hardware/network.md#boot-order), checked on both boards on 2026-12-16). Not checked on the arm yet: a first goal from the Pi.
+- **Start order (Jetson and Pi):** any. `mission` first waits for `/joint_states` from the Jetson (a log line every 10 s, no time limit), then runs the domain check and starts `move_group` and `move_to_pose`. If either of them exits, the container stops. `make up` on the Pi waits for `move_group`'s `/move_action` (`UP_TIMEOUT`). `make boot-on` installs `braco.service` on either board: `real` on the Jetson, `mission` on the Pi (with `compose/rasp.yml`). At boot it first waits for chrony to set the clock, 60 s at most, then starts anyway with a warning ([boot order](../hardware/network.md#boot-order), checked on both boards on 2026-12-16). First goal from the Raspberry Pi on the real arm: 2026-12-17, `/move_to_pose` from the zero pose, velocity scaling 0.1, position error 3.9 mm.
 - `make up` starts the system container. If the launch ends, the container stops. `make web` starts the page in the running container.
 - **Park before stop (Jetson):** a stopped `arm_driver` only stops the arm, so the servos (own supply) stay on, holding the pose, with no temperature watch. `make down`, `restart`, `re`, `fclean`, `make up` after a rebuild and `braco.service` run `park` before the `real` container stops (`PARK=0` skips it). On the Pi they do not park: no `arm_driver` there. A failed park (STOP latched) ends the `make` command with the system still running; `braco.service` stops anyway. Not covered: a plain `docker stop` and a crash of `arm_driver`.
+- **Shared memory (Jetson):** the nodes of `real` talk through `/dev/shm`, shared with the host (`ipc: host`). `make setup` turns `RemoveIPC` off in the host's `systemd-logind`, which would delete it when the last SSH session closes; `make doctor` checks it ([docker/README.md](../../docker/README.md#11-jetson-host)).
 - Each PC uses its teammate's domain (`PC_ROS_DOMAIN_ID`, set by `make setup` from the GitHub login, see the
   [table](../../docker/README.md#ros-domain-per-teammate)) so its `/joint_states` never mix with the real arm's or
   another PC's. To reach the arm from the PC: `ROS_DOMAIN_ID=22 ros2 ...`.
@@ -294,7 +295,7 @@ Real arm (ADR-0004, ADR-0007): move_group on the Pi, the arm on the Jetson, both
 
 **Real arm** ([ADR-0004](../decisions/ADR-0004-trajectories-through-arm-driver.md), checklist: [safety.md §9](../guides/safety.md#9-first-moveit-2-motion-on-the-real-arm))
 
-- On the Jetson, `braco.launch.py sim:=false` (`make up`) publishes `braco_workcell`'s model (`real_arm:=true`: the arm on the lab bench), starts `ros2_control_node` with `BracoSystem` and spawns `arm_controller`. `joint_state_broadcaster` is not spawned: `arm_driver` keeps publishing `/joint_states`.
+- On the Jetson, `braco.launch.py sim:=false` (`make up`) publishes `braco_workcell`'s model (`real_arm:=true`: the arm on the lab bench), and, once `arm_driver` is active (`BracoSystem` needs its `/joint_states`), starts `ros2_control_node` with `BracoSystem` and spawns `arm_controller`. `joint_state_broadcaster` is not spawned: `arm_driver` keeps publishing `/joint_states`.
 - On the Pi, `make up` starts the `mission` container: `braco_mission`'s `mission.launch.py` includes `real.launch.py` without RViz and `move_to_pose.launch.py real:=true`.
 - `real.launch.py` (`braco_moveit_config`, the Jetson image has no MoveIt) runs the domain check, then `move_group` with `braco_workcell`'s model: the lab bench's tables are in it, as in the model the Jetson publishes ([Run on the real arm](../../ros2_ws/src/braco_moveit_config/README.md#run-on-the-real-arm)). `move_to_pose.launch.py real:=true` runs the mission with the real arm's model, the system clock and `use_control` ([Run it on the real arm](../../ros2_ws/src/braco_mission/README.md#run-it-on-the-real-arm)). Only the Pi starts them: `make moveit` refuses on every machine.
 - **Control:** with `use_control`, `braco_mission` calls `take_control("mission")` without `force` before each goal; refused → nothing is sent, nothing is queued. It releases the control after the result, also on failure. The plugin never takes the control.
@@ -322,7 +323,7 @@ Real arm (ADR-0004, ADR-0007): move_group on the Pi, the arm on the Jetson, both
 
 **Pending:**
 - `braco_mission` beyond `move_to_pose`, `move_cartesian` and `pick_and_place`: the mission state machine
-- The Jetson / Raspberry Pi split ([ADR-0007](../decisions/ADR-0007-jetson-raspberry-pi-link.md)): the first goal from the Pi on the real arm (not checked yet), a link-loss guard on the Jetson
+- The Jetson / Raspberry Pi split ([ADR-0007](../decisions/ADR-0007-jetson-raspberry-pi-link.md)): a link-loss guard on the Jetson
 
 ---
 

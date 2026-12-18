@@ -15,6 +15,9 @@ SCRIPTS_DIR  := $(DOCKER_DIR)/scripts
 TESTS_DIR    := $(DOCKER_DIR)/tests
 SYSTEMD_UNIT := $(DOCKER_DIR)/systemd/braco.service
 SYSTEMD_DEST := /etc/systemd/system/braco.service
+# Jetson: logind must not delete the containers' shared memory when the last SSH session closes (make setup)
+LOGIND_CONF  := $(DOCKER_DIR)/systemd/logind-braco.conf
+LOGIND_DEST  := /etc/systemd/logind.conf.d/braco.conf
 WS_DIR       := ros2_ws
 WS_SRC       := $(WS_DIR)/src
 WS_BAGS      := $(WS_DIR)/bags
@@ -30,10 +33,10 @@ WS_BASE_PATHS      := src
 WS_DIRS := $(WS_SRC) $(WS_BAGS)
 
 # Files that must be present for the project to work (checked by `make doctor`).
-PROJECT_FILES := $(COMPOSE_BASE) $(ENV_EXAMPLE) $(DOCKERFILE) $(CONFIG_DIR)/colcon-defaults.yaml $(SYSTEMD_UNIT) \
+PROJECT_FILES := $(COMPOSE_BASE) $(ENV_EXAMPLE) $(DOCKERFILE) $(CONFIG_DIR)/colcon-defaults.yaml $(SYSTEMD_UNIT) $(LOGIND_CONF) \
                  $(CONFIG_DIR)/team-domains.tsv $(CONFIG_DIR)/fastdds-pi-cable.xml \
                  $(addprefix $(TESTS_DIR)/,talker-listener.sh domain-check.sh domain_check.py team-domain-test.sh \
-                                           boot-unit-test.sh) \
+                                           boot-unit-test.sh remove-ipc-test.sh) \
                  $(addprefix $(COMPOSE_DIR)/,nvidia.yml dri.yml rasp.yml) \
                  $(addprefix $(SCRIPTS_DIR)/,apt-install-optional.sh env.sh install-plotjuggler.sh \
                                              install-ros-apt-source.sh ros_entrypoint.sh smoke-test.sh team-domain.sh)

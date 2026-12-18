@@ -18,7 +18,8 @@ The braco system in one ROS 2 launch, on the real arm or in simulation.
     sim:=false  arm_driver, temperature_monitor, joystick_teleop and camera (the default), and
                 ros2_control (robot_state_publisher + ros2_control_node) with the braco_hardware
                 plugin, which talks to arm_driver, and arm_controller on it (no
-                joint_state_broadcaster: arm_driver publishes /joint_states, #97). This is
+                joint_state_broadcaster: arm_driver publishes /joint_states, #97). ros2_control
+                starts once arm_driver is active: it needs /joint_states. This is
                 what the `real` container runs (make up), started by arm_routine.sh, which
                 also starts the web page. The arm is not zeroed or parked on start/stop.
                 arm_driver is not respawned: when it exits the whole launch shuts down, so
@@ -107,6 +108,11 @@ def generate_launch_description():
     # command on the real arm
     controllers_real = PathJoinSubstitution(
         [FindPackageShare('braco_description'), 'config', 'controllers_real.yaml'])
+    ros2_control_node = Node(package='controller_manager', executable='ros2_control_node',
+                             output='screen', parameters=[controllers, controllers_real])
+    spawner = Node(package='controller_manager', executable='spawner', output='screen',
+                   arguments=['arm_controller', '--param-file', controllers,
+                              '--param-file', controllers_real])
     return LaunchDescription([
         DeclareLaunchArgument('sim', default_value='false',
                               description='true: simulated arm, false: real arm'),
@@ -139,11 +145,15 @@ def generate_launch_description():
         Node(package='robot_state_publisher', executable='robot_state_publisher',
              output='screen', condition=real,
              parameters=[{'robot_description': robot_description}]),
-        Node(package='controller_manager', executable='ros2_control_node',
-             output='screen', condition=real, parameters=[controllers, controllers_real]),
-        Node(package='controller_manager', executable='spawner', output='screen',
-             condition=real, arguments=['arm_controller', '--param-file', controllers,
-                                        '--param-file', controllers_real]),
+        # Only once arm_driver is active, so /joint_states is already there: BracoSystem waits 2 s
+        # for it and nothing retries after that. Started together, the Jetson lost that race
+        # (2026-12-16: the wait ended 0.14 s after arm_driver was active) and arm_controller stayed
+        # off until a restart. Once: a deactivate and activate by hand must not start them again.
+        RegisterEventHandler(
+            OnStateTransition(target_lifecycle_node=arm_driver, start_state='activating',
+                              goal_state='active', handle_once=True,
+                              entities=[ros2_control_node, spawner]),
+            condition=real),
         Node(package='braco_teleop', executable='joystick_teleop', name='joystick_teleop',
              output='screen', respawn=True, condition=real,
              parameters=[config, {'device': device}]),

@@ -100,8 +100,39 @@ def test_real_nodes(ld):
     """Start the driver, the monitor, ros2_control, teleop and the camera on the real arm only."""
     nodes = of_type(ld.entities, Node)
     assert [n.node_executable for n in nodes] == [
-        'arm_driver', 'temperature_monitor', 'robot_state_publisher', 'ros2_control_node',
-        'spawner', 'joystick_teleop', 'camera']
+        'arm_driver', 'temperature_monitor', 'robot_state_publisher', 'joystick_teleop', 'camera']
+    for node in nodes:
+        assert node.condition.evaluate(configured(sim='false', moveit='false'))
+        assert not node.condition.evaluate(configured(sim='true', moveit='false'))
+
+
+def control_register(ld):
+    """Return the handler that starts ros2_control."""
+    (register,) = [r for r in handlers(ld, OnStateTransition) if r.event_handler.handle_once]
+    return register
+
+
+def test_ros2_control_waits_for_arm_driver(ld):
+    """Start ros2_control when arm_driver is active, not before: BracoSystem needs its joints."""
+    arm_driver = of_type(ld.entities, Node)[0]
+    register = control_register(ld)
+    assert register.condition.evaluate(configured(sim='false', moveit='false'))
+    assert not register.condition.evaluate(configured(sim='true', moveit='false'))
+    handler = register.event_handler
+    assert handler.matches(transition(arm_driver, 'activating', 'active'))
+    assert not handler.matches(transition(arm_driver, 'configuring', 'inactive'))
+    # Started once: handling it unregisters it, so a second activation does not match anything
+    context = LaunchContext()
+    context.register_event_handler(handler)
+    nodes = handler.handle(transition(arm_driver, 'activating', 'active'), context)
+    with pytest.raises(ValueError):
+        context.unregister_event_handler(handler)
+    assert [n.node_executable for n in nodes] == ['ros2_control_node', 'spawner']
+
+
+def test_ros2_control_parameters(ld):
+    """Spawn arm_controller only, with the real-arm parameters last."""
+    nodes = control_register(ld).event_handler.entities
     # arm_controller only: arm_driver publishes /joint_states, no joint_state_broadcaster (#97)
     (spawner,) = [n for n in nodes if n.node_executable == 'spawner']
     spawner_args = [perform_substitutions(LaunchContext(), part) for part in spawner.cmd[1:]]
@@ -115,9 +146,6 @@ def test_real_nodes(ld):
     (manager,) = [n for n in nodes if n.node_executable == 'ros2_control_node']
     manager_files = [p.evaluate(LaunchContext()) for p in manager._Node__parameters]
     assert [Path(f).name for f in manager_files] == ['controllers.yaml', 'controllers_real.yaml']
-    for node in nodes:
-        assert node.condition.evaluate(configured(sim='false', moveit='false'))
-        assert not node.condition.evaluate(configured(sim='true', moveit='false'))
 
 
 @pytest.mark.parametrize('sim, moveit, started', [
@@ -179,7 +207,7 @@ def test_arm_driver_is_started_as_a_lifecycle_node(ld):
 def test_arm_driver_unusable_ends_its_process(ld, start_state, goal_state, shuts_down):
     """End arm_driver (so the launch) when left unusable, not on deactivate or cleanup."""
     arm_driver = of_type(ld.entities, Node)[0]
-    registers = handlers(ld, OnStateTransition)
+    registers = [r for r in handlers(ld, OnStateTransition) if not r.event_handler.handle_once]
     for register in registers:
         assert not register.condition.evaluate(configured(sim='true', moveit='false'))
     event = transition(arm_driver, start_state, goal_state)

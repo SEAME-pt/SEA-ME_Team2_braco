@@ -162,8 +162,9 @@ Measured, the compressed stream uses about 7% of the 100 Mb/s cable
 - Follow-up, not checked yet: a browser on a PC drives `braco_web` on the Pi over the Wi-Fi
 - `braco.service` (`make boot-on`) at boot on both boards, 2026-12-16: it starts with the right date, and without
   internet time after a 60 s wait ([network.md](../hardware/network.md#boot-order))
-- Follow-up, not checked yet: `make up` on both boards in either order, and a first MoveIt goal from the Pi's `mission`
-  on the real arm
+- First MoveIt goal from the Raspberry Pi's `mission` on the real arm, 2026-12-17: `/move_to_pose` from the zero pose,
+  velocity scaling 0.1, position error 3.9 mm
+- Follow-up, not checked yet: `make up` on both boards in either order
 
 ## Links
 

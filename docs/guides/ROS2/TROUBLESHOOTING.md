@@ -125,6 +125,7 @@ Go through this list in order.
 |---|---|---|
 | Container does not start: `error gathering device information ... /dev/ttyTHS1` | `real` needs the serial port and the LCD on the host | `make doctor` checks both. On a PC use `ROLE=pc`. On the Jetson: `ls -l /dev/ttyTHS1` |
 | `Permission denied` / port busy on `/dev/ttyTHS1` | Serial console (`nvgetty`) holds the UART, or wrong `DIALOUT_GID` | `nvgetty`: [dev-setup → Jetson](../dev-setup.md#jetson). `DIALOUT_GID`: `getent group dialout`, set it in `.env` |
+| Park fails with `arm_driver not available after 10 s` and no temperatures, but `real` is running | The last SSH session closed and `systemd-logind` deleted the nodes' shared memory (`RemoveIPC`) | `make setup`, then `PARK=0 make restart` (the park cannot run: watch the arm). [Why](../../../docker/README.md#11-jetson-host) |
 | Docker on the Nano freezes during builds | Parallel image builds | Build one image at a time, or build on the PC (`make jetson-image NANO=user@host`) |
 | SD card full | Images and build caches | `docker system df`; `docker image prune`; `make clean` (no prompt: deletes `build/`, `install/`, `log/`) |
 
