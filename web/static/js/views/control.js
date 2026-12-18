@@ -11,11 +11,15 @@
 // STOP is the emergency stop and latches (ADR-0005): until it is released nothing moves and
 // nobody holds the control. Anyone can release it, like STOP, but only 3 s after the last
 // STOP; the release does not move the arm.
+//
+// Joints can be released to move them by hand, one or all, after a question: what they carry falls.
+// While one is free nothing moves the arm (a command would lock it in someone's hand), and
+// "Lock all" or the joint's own button holds it where it is.
 
 import { mountActivity } from "../activity.js";
 import { mountCamera } from "../camera.js";
 import {
-  esc, fmt, holderName, isOperator, live, on, OWNER_NAMES, outsideOwner, post, shareUi, takeControl,
+  esc, fmt, freeJoints, holderName, isOperator, live, on, OWNER_NAMES, outsideOwner, post, shareUi, takeControl,
 } from "../util.js";
 import { JOINT_LIMITS, JOINTS, JOINT_NAMES } from "../specs.js";
 
@@ -33,6 +37,7 @@ function controlRow(i) {
       <input type="number" class="num" min="${lo}" max="${hi}" step="0.5" value="0">
       <button class="go" title="send this angle">Go</button>
       <span class="ctl-now mono muted small">—</span>
+      <button class="free" data-cap="release">Release</button>
     </div>`;
 }
 
@@ -46,6 +51,10 @@ function controlHTML() {
       <div class="rest-banner" id="c-rest" hidden>
         <div><b>☾ Arm resting</b><span class="muted small">Motion is refused (rest mode). Wake up leaves rest mode and powers the servos; the arm stays where it is.</span></div>
         <button id="c-wake">☀ Wake up</button>
+      </div>
+      <div class="rest-banner" id="c-free" hidden>
+        <div><b>✋ Free to move by hand: <span id="c-free-names"></span></b><span class="muted small">Nothing moves the arm until it is locked. Locking holds each joint where it is now.</span></div>
+        <button id="c-lock-all">🔒 Lock all</button>
       </div>
       <div class="stop-banner" id="c-stopped" hidden>
         <div><b>■ STOP latched</b><span class="muted small">The arm is held stopped and nobody can take control. Release the STOP (from 3 s after it) when the area is safe; the arm does not move, take control again to move it.</span></div>
@@ -75,6 +84,10 @@ function controlHTML() {
         <div class="extra" data-cap="led">
           <span class="muted small">Atom LED</span>
           <div class="btns"><input type="color" id="c-led" value="#f59e0b"><button id="c-led-set">Set</button></div>
+        </div>
+        <div class="extra" data-cap="release">
+          <span class="muted small">Joints</span>
+          <div class="btns"><button id="c-free-all" title="free the six joints where they are, without parking: hold the arm first">✋ Release all</button></div>
         </div>
         <div class="extra" data-cap="rest">
           <span class="muted small">Rest mode <b id="c-rest-state">—</b></span>
@@ -121,6 +134,8 @@ export function render(root) {
   let connected = false;
   let resting = false;
   let stopped = false;  // STOP latched in arm_driver
+  let free = "";        // the joints free to move by hand, as text
+  let released = [];
   let owner = null;     // arm_driver's control owner, last drawn
   let operator = isOperator();
   let remote = null;   // the operator's mirrored panel, when someone else is in control
@@ -142,9 +157,23 @@ export function render(root) {
   const share = (drag) => shareUi(panelState(drag));
 
   function updateEnabled() {
-    const canMove = operator && armBox.checked && connected && !resting && !stopped;
+    const ready = operator && armBox.checked && connected && !resting && !stopped;
+    const canMove = ready && !free;
     root.querySelectorAll(".ctl-rows button, .ctl-rows input, [data-pose], .ctl-extra button, .ctl-extra input")
       .forEach((el) => { el.disabled = !canMove; });
+    // the gripper works with the joints free; freeing the last joints and locking one do too
+    root.querySelectorAll("[data-grip], #c-free-all").forEach((el) => { el.disabled = !ready; });
+    rows.forEach((row, i) => {
+      const btn = row.querySelector(".free");
+      const isFree = !!released[i];
+      btn.textContent = isFree ? "🔒 Lock" : "Release";
+      btn.title = isFree ? "hold this joint where it is" : "free this joint to move it by hand: hold the arm first";
+      btn.disabled = isFree ? !(operator && connected) : !ready;
+      row.classList.toggle("is-free", isFree);
+    });
+    $("#c-free").hidden = !free || resting || stopped;   // their banners say more
+    $("#c-free-names").textContent = free;
+    $("#c-lock-all").disabled = !(operator && connected);
     // rest mode on/off and LED do not move the arm: operator + connected is enough
     root.querySelectorAll("#c-rest-on, #c-led, #c-led-set").forEach((el) => { el.disabled = !(operator && connected); });
     armBox.disabled = !operator;
@@ -262,6 +291,19 @@ export function render(root) {
     const rgb = [1, 3, 5].map((k) => parseInt(v.slice(k, k + 2), 16));
     send("/api/led", { r: rgb[0], g: rgb[1], b: rgb[2] }, `LED ${v}`);
   });
+  // Releasing asks every time, unlike moving: the arm falls if nobody holds it
+  rows.forEach((row, i) => row.querySelector(".free").addEventListener("click", () => {
+    const isFree = !!released[i];
+    if (!isFree && !confirm(`Release ${JOINTS[i]}?\n\nHold the arm first: what ${JOINTS[i]} carries falls. The other joints keep holding.`)) return;
+    send(`/api/joint/${i + 1}/release`, { free: !isFree }, `${JOINTS[i]} ${isFree ? "locked" : "released"}`);
+  }));
+  $("#c-free-all").addEventListener("click", () => {
+    if (!confirm("Release ALL joints?\n\nHold the arm with both hands first: it is not parked, and it falls as soon as you accept.")) return;
+    send("/api/release_all", null, "all joints released");
+  });
+  $("#c-lock-all").addEventListener("click", () => {
+    send("/api/wake", null, "all joints locked");
+  });
   $("#c-rest-on").addEventListener("click", () => {
     const turnOn = !resting;
     if (turnOn && !confirm("Enter rest mode? Motion is refused until Wake up.")) return;
@@ -339,13 +381,14 @@ export function render(root) {
         : s.mock ? '<span class="pill info">mock arm</span>' : '<span class="pill ok">connected</span>',
       s.stopped ? '<span class="pill hot">STOP latched</span>' : "",
       s.resting ? '<span class="pill warn">resting</span>'
+        : freeJoints(s.released) ? `<span class="pill warn">✋ ${freeJoints(s.released)} free</span>`
         : s.power_on == null ? "" : s.power_on ? '<span class="pill">servos on</span>' : '<span class="pill warn">servos released</span>',
       s.moving == null ? "" : s.moving ? '<span class="pill accent">moving</span>' : '<span class="pill">still</span>',
     ].join("");
     $("#a-error").innerHTML = s.error ? `<div class="error-box">${esc(s.error)}</div>` : "";
     const caps = s.capabilities || [];
     root.querySelectorAll("[data-cap]").forEach((el) => { el.hidden = !caps.includes(el.dataset.cap); });
-    $("#c-extra").hidden = !["gripper", "led", "rest"].some((c) => caps.includes(c));
+    $("#c-extra").hidden = !["gripper", "led", "rest", "release"].some((c) => caps.includes(c));
     // what it reads now; without a reading, the last thing the page told it
     $("#c-grip-state").textContent = s.gripper_open == null ? s.gripper || "—" : `${Math.round(s.gripper_open)}% open`;
     $("#c-rest-state").textContent = s.resting ? "on" : "off";
@@ -354,7 +397,10 @@ export function render(root) {
 
     const nowResting = !!s.resting;
     const nowStopped = !!s.stopped;
-    if (connected !== !!s.connected || resting !== nowResting || stopped !== nowStopped) {
+    const nowFree = freeJoints(s.released);
+    if (connected !== !!s.connected || resting !== nowResting || stopped !== nowStopped || free !== nowFree) {
+      free = nowFree;
+      released = s.released || [];
       connected = !!s.connected;
       resting = nowResting;
       stopped = nowStopped;

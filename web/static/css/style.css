@@ -328,17 +328,19 @@ tr:last-child td { border-bottom: none; }
 .ctl-speed input[type="range"] { width: 130px; }
 .ctl-speed select { padding: 3px 6px; }
 .ctl-rows { display: grid; gap: 8px; }
-.ctl-row { display: grid; grid-template-columns: 130px 34px minmax(120px, 1fr) 34px 78px 44px 92px; align-items: center; gap: 8px; padding: 6px 10px; background: var(--surface-2); border-radius: 8px; border-left: 4px solid var(--jc); }
+.ctl-row { display: grid; grid-template-columns: 130px 34px minmax(120px, 1fr) 34px 78px 44px 92px 78px; align-items: center; gap: 8px; padding: 6px 10px; background: var(--surface-2); border-radius: 8px; border-left: 4px solid var(--jc); }
 .ctl-name { display: flex; flex-direction: column; line-height: 1.2; }
 .ctl-row input[type="range"] { width: 100%; accent-color: var(--jc); }
 .ctl-row .num { width: 100%; font-family: var(--mono); padding: 4px 6px; }
 .ctl-row button { padding: 4px 0; }
 .ctl-row .go { font-weight: 600; }
 .ctl-row .ctl-now { text-align: right; }
+.ctl-row.is-free { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ctl-rows button:disabled, .ctl-poses button:disabled, .ctl-row input:disabled { opacity: .45; cursor: not-allowed; }
 @media (max-width: 760px) {
   .ctl-row { grid-template-columns: 34px 1fr 34px 70px 40px; }
-  .ctl-name { grid-column: 1 / -1; flex-direction: row; gap: 8px; align-items: baseline; }
+  .ctl-row .free { grid-row: 1; grid-column: 4 / -1; }
+  .ctl-name { grid-column: 1 / 4; flex-direction: row; gap: 8px; align-items: baseline; }
   .ctl-now { display: none; }
 }
 .rest-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; padding: 12px 16px; border-radius: 10px; background: var(--accent-soft); border: 1px solid var(--accent); }
@@ -429,7 +431,7 @@ dialog input { width: 100%; font: inherit; color: var(--text); background: var(-
 .ctl-extra[hidden], .ctl-extra .extra[hidden] { display: none; }
 .ctl-extra .extra { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); }
 .ctl-extra input[type="color"] { width: 38px; height: 30px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: none; }
-.ctl-extra button:disabled, .ctl-extra input:disabled, #c-wake:disabled, .ctl-top select:disabled, .ctl-top input:disabled { opacity: .45; cursor: not-allowed; }
+.ctl-extra button:disabled, .ctl-extra input:disabled, #c-wake:disabled, #c-lock-all:disabled, .ctl-top select:disabled, .ctl-top input:disabled { opacity: .45; cursor: not-allowed; }
 .btns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
 .activity-box { max-height: 300px; overflow-y: auto; }

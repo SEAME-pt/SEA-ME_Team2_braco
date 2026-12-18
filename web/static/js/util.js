@@ -21,6 +21,12 @@ export function fmt(value, digits = 1) {
   return value == null || Number.isNaN(value) ? "—" : Number(value).toFixed(digits);
 }
 
+// The joints free to move by hand, as text: "" (none), "J2, J4" or "all joints"
+export function freeJoints(released) {
+  const free = (released || []).flatMap((r, i) => (r ? [`J${i + 1}`] : []));
+  return free.length === 6 ? "all joints" : free.join(", ");
+}
+
 export function fmtDate(iso, opts = { day: "2-digit", month: "short", year: "numeric" }) {
   return iso ? new Date(iso).toLocaleDateString("en-GB", opts) : "—";
 }

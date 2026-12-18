@@ -1,7 +1,7 @@
 // Overview: arm summary, who is here, ROS health, activity, current sprint, quick links.
 
 import { mountActivity } from "../activity.js";
-import { esc, fmt, fmtDate, getJSON, live, me, on } from "../util.js";
+import { esc, fmt, fmtDate, freeJoints, getJSON, live, me, on } from "../util.js";
 import { JOINTS } from "../specs.js";
 import { currentMilestone, sprintProgress } from "./sprints.js";
 
@@ -68,7 +68,7 @@ export function render(root) {
 
   offs.push(on("telemetry", (s) => {
     $("#h-conn").textContent = !s.connected ? "off" : s.source === "gazebo" ? "gazebo" : s.mock ? "mock" : s.source === "ros" ? "ros" : "on";
-    $("#h-power").textContent = s.stopped ? "stopped" : s.resting ? "resting" : s.power_on == null ? "—" : s.power_on ? "on" : "released";
+    $("#h-power").textContent = s.stopped ? "stopped" : s.resting ? "resting" : freeJoints(s.released) ? `${freeJoints(s.released)} free` : s.power_on == null ? "—" : s.power_on ? "on" : "released";
     $("#h-moving").textContent = s.moving == null ? "—" : s.moving ? "yes" : "still";
     if (s.temps) {
       const max = Math.max(...s.temps);

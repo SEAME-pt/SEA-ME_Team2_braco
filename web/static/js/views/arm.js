@@ -3,7 +3,7 @@
 import { mountActivity } from "../activity.js";
 import { mountCamera } from "../camera.js";
 import { mountChart } from "../chart.js";
-import { esc, fmt, on } from "../util.js";
+import { esc, fmt, freeJoints, on } from "../util.js";
 import {
   COMMANDS, CONNECTION, FACTORY_PID, JOINT_LIMITS, JOINTS, JOINT_NAMES,
   TEMP_HOT_C, TEMP_WARM_C,
@@ -155,6 +155,7 @@ export function render(root) {
         : s.mock ? '<span class="pill info">mock arm</span>' : '<span class="pill ok">connected</span>',
       s.stopped ? '<span class="pill hot">STOP latched</span>' : "",
       s.resting ? '<span class="pill warn">resting</span>'
+        : freeJoints(s.released) ? `<span class="pill warn">✋ ${freeJoints(s.released)} free</span>`
         : s.power_on == null ? "" : s.power_on ? '<span class="pill">servos on</span>' : '<span class="pill warn">servos released</span>',
       s.moving == null ? "" : s.moving ? '<span class="pill accent">moving</span>' : '<span class="pill">still</span>',
     ].join("");
