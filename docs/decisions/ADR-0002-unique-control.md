@@ -46,7 +46,8 @@ Clients:
 - **Joystick:** first real input takes a free control. Hold **button 8 for 1 s** to force it. Without control, it sends nothing (not even `HALT`).
 - **Web page:** its lease calls `take_control("web")`. It answers **409** while another client owns the arm and renews every second.
 - **zero / park:** force-take before moving, release at the end (also on failure).
-- `power_on`, `set_gripper`, `release_servos` carry no `source`. Clients call them only while they own the control; the driver does not check.
+- `power_on`, `set_gripper`, `release_servos`, `release_joint` carry no `source`. Clients call them only while they own the control; the driver cannot check who calls.
+- **Releasing joints** (since 2026-12-18): the driver checks the state instead. It refuses a release while `mission` holds the control or the arm moves. While a joint is free, it ignores motion and refuses the control to `joystick` and `mission`, even with `force`: a motion command would lock the joint in someone's hand.
 
 Implemented in `ControlLease` ([control.hpp](../../ros2_ws/src/braco_driver/include/braco_driver/control.hpp), no ROS).
 
@@ -58,7 +59,7 @@ Implemented in `ControlLease` ([control.hpp](../../ros2_ws/src/braco_driver/incl
 - ✅ An idle or crashed owner loses control after 5 s
 - ❌ A bare `ros2 topic pub /arm/command` is ignored until `/arm/take_control` is called with the same `source`
 - ❌ The page makes one service call per second while it holds the lease
-- ⚠️ The three `std_srvs` services rely on client discipline
+- ⚠️ `power_on` and `set_gripper` rely on client discipline; a release does too, apart from the state checks above
 
 ## Confirmation
 
@@ -69,4 +70,4 @@ Implemented in `ControlLease` ([control.hpp](../../ros2_ws/src/braco_driver/incl
 ## Links
 
 - [Architecture](../architecture/architecture.md), [ADR-0003](ADR-0003-rest-per-temp.md), [overheating guide](../guides/overheating.md)
-- Revisit if: a client we do not control calls `power_on` / `set_gripper` / `release_servos`, or a wrong call is seen on the bench
+- Revisit if: a client we do not control calls `power_on` / `set_gripper` / `release_servos` / `release_joint`, or a wrong call is seen on the bench
