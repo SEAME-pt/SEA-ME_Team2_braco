@@ -44,7 +44,7 @@
 |---|---|
 | The joystick or the web page does nothing | The arm is in rest: run `make zero` |
 | A joint is still at 55 °C or more | Keep waiting, do not run `make zero` yet |
-| The arm is loose after `make resume` | `make resume` does not turn the motors on: use `make zero` |
+| The arm is loose after `make resume`, and the joystick or a mission is refused | `make resume` does not turn the motors on: use `make zero` |
 | It parks again soon after `make zero` | It was not cool enough: back to step 2, and wait longer |
 | Hot during a STOP: it does not park, the motors stay on | A STOP blocks the park ([ADR-0005](../decisions/ADR-0005-stop-latch.md)): `make resume`, then `make park` |
 | Hot while `arm_driver` is inactive: it does not park, only rest mode | An inactive driver refuses motion ([safety.md §6.2](safety.md#62-stopping-from-software)): `ros2 lifecycle set /arm_driver activate`, `make resume`, then `make park` |
