@@ -8,7 +8,7 @@ is in sync**: who is online, who controls the arm, what each person did, and the
 |---|---|---|
 | **Home** | arm summary, who is on the page, ROS 2 node health, activity log, current sprint, shortcuts | the other pages |
 | **Arm** | 3D model with the gripper as it is, angles with soft/firmware limits, temperatures, the camera, cartesian pose, 60 s history, activity, protocol table, limits and factory PID | `/ws` + `/model` + `js/specs.js` + `/api/camera/stream` |
-| **Control** | moves the arm joint by joint: STOP, Park, Zero, wake up, shared speed, per-joint sliders, gripper, LED, rest mode, with the camera beside them; activity | `/ws` + `/api/camera/stream` |
+| **Control** | moves the arm joint by joint: STOP, Park, Zero, wake up, shared speed, per-joint sliders, release one joint or all, gripper, LED, rest mode, with the camera beside them; activity | `/ws` + `/api/camera/stream` |
 | **Pick & place** | the arm seen from above with its reach (tool pointing down), the pick and the place chosen by clicking or dragging on the map, a `/pick_and_place` goal for braco_mission and its stages and result | `/ws` (`mission`) + `js/kinematics.js` |
 | **ROS 2** | *Health*: arm_driver / temperature_monitor / joystick_teleop up or missing, driver services, `/diagnostics`. *Graph*: every node, topic (with live echo and rate), service and action | the web server's ROS 2 node |
 | **Docs** | every `.md` in the repository, grouped by topic, rendered | `GET /api/docs` |
@@ -23,6 +23,11 @@ is in sync**: who is online, who controls the arm, what each person did, and the
 - **STOP works for everybody**, operator or not, and stops the arm whoever moves it (the joystick too).
   It latches ([ADR-0005](../docs/decisions/ADR-0005-stop-latch.md)): the page shows a banner, motion is refused,
   and anyone can **Release STOP** from 3 s after it. The release does not move the arm.
+- **Releasing joints** (operator only): *Release* on a joint, or *Release all*, frees them where they are to move the arm
+  by hand, without parking. The page asks first: hold the arm, what the joint carries falls. `arm_driver` refuses it
+  during a STOP, while the arm moves or while `mission` has the control. Everybody sees which joints are free, and
+  nothing moves the arm until *Lock* or *Lock all* holds them where they are
+  ([the driver's rules](../ros2_ws/src/braco_driver/README.md#arm_driver)). Not in Gazebo.
 - **The page is one client among others.** On the real arm, taking control also asks `arm_driver` for the arm
   ([ADR-0002](../docs/decisions/ADR-0002-unique-control.md)): while another client (the **joystick**, `make zero` / `make park`
   or `mission`) has it, or a STOP is latched, *Take control* is refused (409) and the page shows who is in control. While the page has it, the
@@ -140,7 +145,7 @@ No arm, no ROS and no network needed:
   no expiry, `mission` taking it is expected, the joystick is not), giving it back once braco_mission frees it, the
   routes with the mock (lease, 422, 409 while running, every stage over `/ws`, cancel, releasing the lease, STOP).
 - `tests/test_ros_arm.py`: `RosArm` with a fake bridge: joint states, bounded steps resent inside the 300 ms watchdog,
-  STOP and newer commands cancel a move, timeout, park (releases and rests on arrival, not when cancelled), wake (no movement), gripper/LED,
+  STOP and newer commands cancel a move, timeout, park (releases and rests on arrival, not when cancelled), wake (no movement), releasing and locking joints, gripper/LED,
   `source: web` on every command, take/release control, losing it ends a move without STOP, temperature levels
   from `/diagnostics`; the ROS panels without ROS.
 
@@ -198,6 +203,8 @@ runs **409**.
 | `POST /api/pose/{park\|zero}` | move to a fixed pose at the shared speed; 409 while resting |
 | `POST /api/wake` | leave rest mode and power on; the arm does not move |
 | `POST /api/joint/{1-6}` `{angle}` | move one joint, inside its soft limit, at the shared speed |
+| `POST /api/joint/{1-6}/release` `{free}` | `true` frees one joint to move it by hand, `false` locks it where it is; 409 when `arm_driver` refuses |
+| `POST /api/release_all` | free the six joints without parking; `/api/wake` locks them again. While a joint is free every move is 409 |
 | `POST /api/speed` `{value, unlocked}` | the one speed everybody shares (1-100), **operator only**. Above 80 it needs `unlocked: true` (the page asks the operator to accept a warning); releasing control puts a speed above 80 back to 80 |
 | `GET /api/pick_place` | `{available, error, running, stage, stages, goal, by, started, finished, result}` of the pick and place; the same comes over `/ws` as `mission` |
 | `POST /api/pick_place` `{pick: {x, y, z}, place: {x, y, z}, approach_m}` | metres, `world` frame, tool pointing down; **operator only**, answers once braco_mission accepted the goal. **422** for a point that is surely wrong (z outside 20-250 mm, approach outside 20-100 mm, the same point twice), **409** while a goal runs, a STOP is latched or the arm rests, **503** without braco_mission. Every other command is **409** until the goal ends |
