@@ -9,9 +9,11 @@ find_package(geometry_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/JointTarget.msg"
   "msg/ArmCommand.msg"
+  "msg/ReleasedJoints.msg"
   "msg/ServoTemperatures.msg"
   "msg/ServoVoltages.msg"
   "srv/GetGripper.srv"
+  "srv/ReleaseJoint.srv"
   "srv/TakeControl.srv"
   "action/MoveToPose.action"
   "action/MoveCartesian.action"

@@ -1,0 +1,10 @@
+# /arm/release_joint on arm_driver: free one joint, to move it by hand while the others hold, or
+# lock it again where it is.
+#
+# A free joint drops under gravity: hold the arm first. Refused while a STOP is latched, while the
+# arm moves and while a mission holds the control (releasing), or in rest mode (locking).
+uint8 joint          # 1..6
+bool release         # true: free it; false: lock it
+---
+bool success
+string message       # why it was refused
