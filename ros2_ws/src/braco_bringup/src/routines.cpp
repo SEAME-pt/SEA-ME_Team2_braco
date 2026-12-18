@@ -28,6 +28,7 @@ namespace
 
 constexpr auto ZERO_DRIVER_TIMEOUT = 60s;   // at boot arm_driver may still be starting
 constexpr auto PARK_DRIVER_TIMEOUT = 10s;
+constexpr int RELEASE_TRIES = 5;   // arm_driver refuses while it still counts the arm as moving
 
 }  // namespace
 
@@ -51,6 +52,9 @@ bool park(ArmMoves & arm)
 {
   if (!arm.waitForDriver(PARK_DRIVER_TIMEOUT) || !arm.takeControl()) {return false;}
   arm.setRest(false);   // rest mode refuses the park move itself
+  // Motion is refused while a joint is free. Locking does not move the arm. Not fatal: with every
+  // joint already locked the move works without it
+  arm.powerOn();
   if (!arm.moveTo(
       mycobot::PARK_ANGLES, mycobot::MOVE_SPEED, mycobot::POSE_TOLERANCE_DEG, arm.timeouts().move))
   {
@@ -58,7 +62,12 @@ bool park(ArmMoves & arm)
     return false;
   }
   arm.wait(500ms);   // let the arm settle
-  if (!arm.releaseServos()) {return false;}
+  bool released = arm.releaseServos();
+  for (int i = 1; !released && i < RELEASE_TRIES; ++i) {
+    arm.wait(300ms);
+    released = arm.releaseServos();
+  }
+  if (!released) {return false;}
   // The driver stays up, only watching temperatures, until `make resume`
   arm.setRest(true);
   RCLCPP_INFO(arm.get_logger(), "Parked - joints released, rest mode on");

@@ -52,6 +52,7 @@ public:
     bool follow = true;           // apply ALL_ANGLES commands to the joints
     bool grant_control = true;
     bool rest_service = true;
+    int refuse_release = 0;          // release_servos refused this many times first ("moving")
     bool fail = false;               // power_on, release_servos, set_read_only answer success=false
     std::set<std::string> silent;    // events recorded but never answered
   };
@@ -74,7 +75,7 @@ public:
       });
     release_srv_ = serve<Trigger>(
       "arm/release_servos", [this](const Trigger::Request &, Trigger::Response & res) {
-        res.success = !options_.fail;
+        res.success = !options_.fail && options_.refuse_release-- <= 0;
         res.message = res.success ? "ok" : "failed";
         return "release_servos";
       });
@@ -428,7 +429,8 @@ TEST_F(ArmMovesTest, ParkMovesThenReleasesThenRests)
   EXPECT_TRUE(braco_bringup::park(*arm_));
   EXPECT_EQ(
     driver_->events(),
-    (std::vector<std::string>{"take_control", "rest_off", "release_servos", "rest_on"}));
+    (std::vector<std::string>{"take_control", "rest_off", "power_on", "release_servos",
+      "rest_on"}));
   const auto last = driver_->commands().back();
   for (size_t i = 0; i < 6; ++i) {
     EXPECT_NEAR(last.angles_deg[i], mycobot::PARK_ANGLES[i], mycobot::POSE_TOLERANCE_DEG);
@@ -462,6 +464,18 @@ TEST_F(ArmMovesTest, ParkLeavesTheJointsLockedWhenNotReached)
   EXPECT_NE(indexOf("stop"), -1);
   EXPECT_EQ(indexOf("release_servos"), -1);
   EXPECT_EQ(indexOf("rest_on"), -1);
+}
+
+TEST_F(ArmMovesTest, ParkAsksAgainWhileTheDriverStillCountsTheArmAsMoving)
+{
+  FakeDriver::Options options;
+  options.refuse_release = 2;
+  start(mycobot::PARK_ANGLES, options);
+  EXPECT_TRUE(braco_bringup::park(*arm_));
+  EXPECT_EQ(
+    driver_->events(),
+    (std::vector<std::string>{"take_control", "rest_off", "power_on", "release_servos",
+      "release_servos", "release_servos", "rest_on"}));
 }
 
 TEST_F(ArmMovesTest, ParkWithoutReleaseDoesNotRest)
