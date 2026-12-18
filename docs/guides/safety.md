@@ -165,7 +165,8 @@ Go/no-go checklist. If any box is not ticked, do not move the arm.
 `/joint_states`, and sends a STOP during each fault.
 It asks before every move, and its last two sections stop the system (`make up` after it). It writes the measured
 table to `ros2_ws/bags/fault/results.md`: copy it into the last column below after each rehearsal on the real arm
-(last: 2026-12-03, section 7 repeated after a concurrent `make zero` spoiled it).
+(last full run: 2026-12-03, section 7 repeated after a concurrent `make zero` spoiled it; the Pi-Jetson cable cut of
+section 6: 2026-12-17).
 `make fault ONLY=7` (or `ONLY="4 8"`) runs only those sections, to repeat one that a mistake spoiled.
 
 Before running it: section 9.1 (area, induction, arm at zero), one person on the power switch (section 6.1).
@@ -176,7 +177,7 @@ Before running it: section 9.1 (area, induction, arm at zero), one person on the
 | Mission client (`move_group`) killed mid-trajectory | The goal runs to its end in `arm_controller` on the Jetson, then the arm holds | end of the goal | `make fault` §5 | goal ran to its end, still after 2509 ms |
 | `ros2_control_node` killed mid-trajectory | `write()` stops, the arm stops at its last setpoint, the watchdog stops it | 550 ms | `make fault` §7 | 112 ms |
 | Network of a PC cut mid-move | The page and MoveIt run on the Pi: the cut ends only the browser's link to the page. A STOP from a terminal on the Jetson works | end of the move | `make fault` §6 (by hand) | stream from the PC: STOP from the Jetson, still after 218 ms (measured with the page on the Jetson) |
-| Cable Pi-Jetson cut mid-move | The page and the mission run on the Pi: their streams stop by the watchdog, a goal already on `arm_controller` ends on the Jetson | end of the move | `make fault` §6 (by hand) | not rehearsed yet |
+| Cable Pi-Jetson cut mid-move | While `web` or `mission` moves the arm, no `/arm/heartbeat` from the Pi for 150 ms latches a STOP in `arm_driver` (a MoveIt goal's commands come from the Jetson, so the watchdog cannot see the cut); still latched with the cable back | 420 ms (150 ms heartbeat timeout, one serial pass, up to 181 ms for the Atom to stop the servo, one sample) | `make fault` §6 (pull by hand), gtests `Heartbeat…`, `NoHeartbeat…` | 2026-12-17, Jetson Nano and Raspberry Pi 5 on the direct cable, 3 runs: joint 1 moved as `web` from the Jetson (60 deg at speed 5), timed from the last heartbeat the Jetson got (within 50 ms of the pull). Latched after 159-172 ms, still after 350-374 ms, 9.0-9.4 deg travelled; one run each idle, with the Jetson's CPU and with the Pi's CPU at 100 % (4× `yes`). Still latched with the cable back every time |
 | `arm_driver` killed (SIGKILL) | No stop sent: the arm finishes its last target and holds; the launch and the container stop | last target | `make fault` §8 (by eye: no feedback) | held its last target |
 | Serial link lost (cable inside the base) | STOP latched after 1 s without feedback (seen in ~1.3 s, 2.5 s at most), release refused until the link is back, stop sent again then | move in progress ends on the arm | gtests `FeedbackLoss…`, `DeadLink…`, `ClosedPort…`, `SerialLoss…` | not rehearsed: the cable is inside the base |
 | NaN angles from the owner | Dropped whole: no motion; the lease and the watchdog are not fed | no motion | `make fault` §3, gtests `NonFiniteAngles…` | no motion |
@@ -187,7 +188,8 @@ Before running it: section 9.1 (area, induction, arm at zero), one person on the
 | STOP during each fault above | Latches; the arm stops | 300 ms | `make fault` (a STOP in each section) | latched in 2-11 ms, still within 218 ms |
 
 - **STOP when the network is cut:** a STOP from the page cannot reach the arm when the cable to the Pi or the PC's
-  network is cut. Send the STOP of section 9.2 from a shell on the Jetson, or use the power switch (section 6.1). The
-  joystick has no STOP.
+  network is cut. With the cable to the Pi cut, `arm_driver` latches a STOP by itself if `web` or `mission` was moving
+  the arm (row above); in every other case send the STOP of section 9.2 from a shell on the Jetson, or use the power
+  switch (section 6.1). The joystick has no STOP.
 - **After `arm_driver` dies:** nothing stops the arm in software. The page streams targets at most 15° ahead and the
   mission's targets follow the trajectory, so the last target is close. A single far target from a script is not.

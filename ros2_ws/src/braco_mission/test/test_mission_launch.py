@@ -17,9 +17,9 @@ The launch description of launch/mission.launch.py, built without starting anyth
 
 At start it must only wait for the arm (one /joint_states message from the Jetson). When the wait
 ends it includes braco_moveit_config's real.launch.py without RViz and this package's
-move_to_pose.launch.py on the real arm, and nothing else; if the wait is stopped, the launch
-shuts down. When move_to_pose exits, the launch shuts down too. The exit handlers are driven
-with a ProcessExited event.
+move_to_pose.launch.py on the real arm, and starts link_heartbeat, respawned; nothing else. If
+the wait is stopped, the launch shuts down. When move_to_pose exits, the launch shuts down too;
+when link_heartbeat exits, it does not. The exit handlers are driven with a ProcessExited event.
 """
 
 import importlib.util
@@ -30,6 +30,7 @@ from launch import LaunchContext
 from launch.actions import ExecuteProcess, IncludeLaunchDescription, RegisterEventHandler, Shutdown
 from launch.events.process import ProcessExited
 from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
+from launch_ros.actions import Node
 import pytest
 
 LAUNCH_FILE = Path(__file__).resolve().parents[1] / 'launch' / 'mission.launch.py'
@@ -95,12 +96,26 @@ def test_only_the_wait_for_the_arm_at_start(entities):
 
 def test_arm_up_starts_moveit_without_rviz_then_the_mission_on_the_real_arm(entities):
     wait, on_wait, _ = wait_and_handlers(entities)
+    started = on_wait.handle(exited(wait, 0), LaunchContext())
     (moveit, moveit_args), (mission, mission_args) = includes(
-        on_wait.handle(exited(wait, 0), LaunchContext()))
+        of_type(started, IncludeLaunchDescription))
     assert moveit.endswith('braco_moveit_config/launch/real.launch.py')
     assert moveit_args == {'rviz': 'false'}
     assert mission.endswith('braco_mission/launch/move_to_pose.launch.py')
     assert mission_args == {'real': 'true'}
+    # The includes and the heartbeat node, nothing else
+    assert len(started) == 3
+
+
+def test_arm_up_starts_the_heartbeat_respawned(entities):
+    """link_heartbeat starts with MoveIt and comes back when it exits (no cable at its start)."""
+    wait, on_wait, _ = wait_and_handlers(entities)
+    (heartbeat,) = of_type(on_wait.handle(exited(wait, 0), LaunchContext()), Node)
+    assert (heartbeat.node_package, heartbeat.node_executable) == (
+        'braco_mission', 'link_heartbeat')
+    # launch keeps them as private attributes of ExecuteLocal, with no public getter
+    assert heartbeat._ExecuteLocal__respawn is True
+    assert heartbeat._ExecuteLocal__respawn_delay == 2.0
 
 
 @pytest.mark.parametrize('returncode', [1, -2, -15])
@@ -120,5 +135,8 @@ def test_move_to_pose_exit_shuts_down(entities, returncode):
     assert on_mission.matches(exited(move_to_pose, returncode))
     assert not on_mission.matches(exited(process(['/opt/ros/lib/move_group', '--ros-args']), 0))
     assert not on_mission.matches(exited(process(['bash', '-c', 'move_to_pose']), 0))
+    # The heartbeat respawns instead: its exit must not end the launch
+    assert not on_mission.matches(exited(process(
+        ['/ws/install/braco_mission/lib/braco_mission/link_heartbeat', '--ros-args']), 1))
     (shutdown,) = on_mission.handle(exited(move_to_pose, returncode), LaunchContext())
     assert isinstance(shutdown, Shutdown)

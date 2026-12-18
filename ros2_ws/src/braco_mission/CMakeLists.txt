@@ -47,7 +47,11 @@ target_link_libraries(braco_mission_node PUBLIC braco_mission_core
 add_executable(move_to_pose src/move_to_pose.cpp)
 target_link_libraries(move_to_pose braco_mission_node)
 
-install(TARGETS move_to_pose DESTINATION lib/${PROJECT_NAME})
+# The Pi's sign of life on arm/heartbeat for arm_driver's link watchdog: a timer, no MoveIt
+add_executable(link_heartbeat src/link_heartbeat.cpp)
+target_link_libraries(link_heartbeat rclcpp::rclcpp ${std_msgs_TARGETS})
+
+install(TARGETS move_to_pose link_heartbeat DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 # draw_line.py: the straight-line demo, the executed tcp path from TF in a CSV and a plot (#85)
 install(PROGRAMS scripts/draw_line.py DESTINATION lib/${PROJECT_NAME})
