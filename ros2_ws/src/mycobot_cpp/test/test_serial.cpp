@@ -53,6 +53,24 @@ TEST_F(FakeArm, CommandWithoutData) {
     EXPECT_EQ(sent(), frame(mc::protocol::RELEASE_ALL_SERVOS));
 }
 
+TEST_F(FakeArm, ReleaseAndFocusOneServo) {
+    for (int joint = 1; joint <= 6; ++joint) {
+        const Bytes data = {static_cast<uint8_t>(joint)};
+        arm_->releaseServo(joint);
+        EXPECT_EQ(sent(), frame(mc::protocol::RELEASE_SERVO, data));
+        arm_->focusServo(joint);
+        EXPECT_EQ(sent(), frame(mc::protocol::FOCUS_SERVO, data));
+    }
+}
+
+TEST_F(FakeArm, ReleaseAndFocusRefuseAJointThatDoesNotExist) {
+    for (const int joint : {-1, 0, 7, 257}) {  // 257 would be joint 1 in one byte
+        EXPECT_THROW(arm_->releaseServo(joint), std::invalid_argument);
+        EXPECT_THROW(arm_->focusServo(joint), std::invalid_argument);
+    }
+    EXPECT_TRUE(sent().empty());
+}
+
 TEST_F(FakeArm, SendAnglesEncodesHundredthsBigEndian) {
     EXPECT_FALSE(arm_->sendAngles({10, -20, 0, 0, 0, 0.5}, 50));
     Bytes data;

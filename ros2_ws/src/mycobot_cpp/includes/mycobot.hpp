@@ -106,6 +106,11 @@ constexpr uint8_t GET_GRIPPER_VALUE = 0x65;
 constexpr uint8_t SET_GRIPPER_STATE = 0x66;
 constexpr uint8_t SET_COLOR = 0x6A;
 
+// One servo: data = the joint, 1..6. VERIFY on the arm before relying on them:
+//   grep -nE "(RELEASE|FOCUS)_SERVO" ~/.local/lib/python3.8/site-packages/pymycobot/common.py
+constexpr uint8_t RELEASE_SERVO = 0x56;
+constexpr uint8_t FOCUS_SERVO = 0x57;
+
 // Servo configuration. VERIFY these two before using the PID methods:
 //   grep -nE "SERVO_DATA" ~/.local/lib/python3.8/site-packages/pymycobot/common.py
 constexpr uint8_t SET_SERVO_DATA = 0x52;
@@ -225,6 +230,10 @@ public:
     void powerOff();                  // power off the servos
     void releaseAllServos();          // free all joints (move by hand)
     std::optional<bool> isPowerOn();  // nullopt if no valid reply
+    // One joint, 1..6; any other number throws std::invalid_argument and sends nothing
+    // (pymycobot's focus_all_servos sends joint 0: here 0 must never reach every servo).
+    void releaseServo(int joint);  // free it (it drops under gravity), the others hold
+    void focusServo(int joint);    // lock it again (torque on)
 
     // ---- Motion (fire-and-forget, like pymycobot) --------------------------
     // Angles outside JOINT_LIMITS are clamped to the nearest limit. A pose whose

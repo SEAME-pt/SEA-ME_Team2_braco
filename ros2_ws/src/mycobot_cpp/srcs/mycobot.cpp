@@ -164,11 +164,27 @@ MyCobot280::~MyCobot280() {
 
 // -------------------------------------------------------------------- power
 
+static void checkJoint(int joint) {
+    if (joint < 1 || joint > 6) {
+        throw std::invalid_argument("joint must be 1..6, got " + std::to_string(joint));
+    }
+}
+
 void MyCobot280::powerOn() { sendCommand(protocol::POWER_ON); }
 
 void MyCobot280::powerOff() { sendCommand(protocol::POWER_OFF); }
 
 void MyCobot280::releaseAllServos() { sendCommand(protocol::RELEASE_ALL_SERVOS); }
+
+void MyCobot280::releaseServo(int joint) {
+    checkJoint(joint);
+    sendCommand(protocol::RELEASE_SERVO, {static_cast<uint8_t>(joint)});
+}
+
+void MyCobot280::focusServo(int joint) {
+    checkJoint(joint);
+    sendCommand(protocol::FOCUS_SERVO, {static_cast<uint8_t>(joint)});
+}
 
 std::optional<bool> MyCobot280::isPowerOn() {
     auto data = query(protocol::IS_POWER_ON, 1);
@@ -216,9 +232,7 @@ bool MyCobot280::sendAngles(const Angles& angles, int speed) {
 }
 
 bool MyCobot280::sendAngle(int joint, double angle, int speed) {
-    if (joint < 1 || joint > 6) {
-        throw std::invalid_argument("joint must be 1..6, got " + std::to_string(joint));
-    }
+    checkJoint(joint);
     bool clamped = false;
     const double a = limitAngle(joint, angle, clamped);
 
@@ -294,12 +308,6 @@ namespace {
 
 constexpr auto SERVO_WRITE_SETTLE = 200ms;  // pause before reading a written value back
 constexpr int SERVO_WRITE_ATTEMPTS = 3;
-
-void checkJoint(int joint) {
-    if (joint < 1 || joint > 6) {
-        throw std::invalid_argument("joint must be 1..6, got " + std::to_string(joint));
-    }
-}
 
 }  // namespace
 
