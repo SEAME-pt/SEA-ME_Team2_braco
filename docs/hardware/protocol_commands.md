@@ -87,6 +87,18 @@ to 8 s after each command:
 - A joint stays free only until the next stop or motion command, which locks it in the hand of whoever moves it.
   Reading the angles does not lock it.
 
+Through `arm_driver`, on 2026-12-18, real arm moved by hand, released from the web page and with `make release`:
+
+| Released | Start pose | Moved by hand | After the lock |
+|---|---|---|---|
+| J6 | park | 75° and 114°; the others 0.4° at most | J6 moved 1.4° at most in 98 s |
+| J4 | `[0, 0, 0, 40, 0, 0]` | 97°; the others 3.9° at most, while being pushed | Not measured on its own |
+| All six, from the page | park | Every joint, 11° to 79° | 1.7° at most in 37 s; J2, left at 54°, 0.1° |
+| All six, with `make release` | where the row above left it | Every joint, 5° to 118° | Not measured on its own |
+
+- **The next motion starts from where the hand left the joint:** J6 turned from 1° to 62° and locked, then only J1 was
+  sent to 10°. J6 stayed at 62° (it moved 0.1°).
+
 ### Gripper value
 
 Measured on 2026-12-10 on the real arm with the adaptive gripper, closing at speed 50, 1.5 s or more after each command:
