@@ -8,7 +8,7 @@ is in sync**: who is online, who controls the arm, what each person did, and the
 |---|---|---|
 | **Home** | arm summary, who is on the page, ROS 2 node health, activity log, current sprint, shortcuts | the other pages |
 | **Arm** | 3D model with the gripper as it is and each joint marked 🔒 locked or ✋ free, angles with soft/firmware limits, temperatures, the camera, cartesian pose, 60 s history, activity, protocol table, limits and factory PID | `/ws` + `/model` + `js/specs.js` + `/api/camera/stream` |
-| **Control** | moves the arm joint by joint: STOP, Park, Zero, wake up, shared speed, per-joint sliders, release one joint or all, gripper, LED, rest mode, with the camera beside them; activity | `/ws` + `/api/camera/stream` |
+| **Control** | moves the arm joint by joint: STOP, Park, Zero, wake up, shared speed, per-joint sliders, release one joint or all, gripper, LED, rest mode, with the camera and a chart of the servo temperatures beside them; activity | `/ws` + `/api/camera/stream` |
 | **Pick & place** | the arm seen from above with its reach (tool pointing down), the pick and the place chosen by clicking or dragging on the map, a `/pick_and_place` goal for braco_mission and its stages and result | `/ws` (`mission`) + `js/kinematics.js` |
 | **ROS 2** | *Health*: arm_driver / temperature_monitor / joystick_teleop up or missing, driver services, `/diagnostics`. *Graph*: every node, topic (with live echo and rate), service and action | the web server's ROS 2 node |
 | **Docs** | every `.md` in the repository, grouped by topic, rendered | `GET /api/docs` |

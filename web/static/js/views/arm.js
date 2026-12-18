@@ -3,14 +3,13 @@
 import { mountActivity } from "../activity.js";
 import { mountCamera } from "../camera.js";
 import { mountChart } from "../chart.js";
-import { esc, fmt, freeJoints, on } from "../util.js";
+import { esc, fmt, fmtTemp, freeJoints, on } from "../util.js";
 import {
   COMMANDS, CONNECTION, FACTORY_PID, JOINT_LIMITS, JOINTS, JOINT_NAMES,
   TEMP_HOT_C, TEMP_WARM_C,
 } from "../specs.js";
 
 const JC = ["--j1", "--j2", "--j3", "--j4", "--j5", "--j6"];
-const LEVEL_TEXT = { normal: "ok", warm: "warm", hot: "HOT" };
 const SOURCE_PORT = { ros: "through arm_driver (ROS 2)", gazebo: "in Gazebo", mock: "mock data" };
 
 function pct(v, i) {
@@ -165,10 +164,9 @@ export function render(root) {
       const a = s.angles?.[i];
       card.querySelector(".ang").textContent = a == null ? "—" : `${fmt(a)}°`;
       if (a != null) card.querySelector(".needle").style.left = `${Math.max(0, Math.min(100, pct(a, i)))}%`;
-      const t = s.temps?.[i];
       const lv = s.temp_levels?.[i];
       const tc = card.querySelector(".tval");
-      tc.textContent = t == null ? "—" : `${t}°C ${LEVEL_TEXT[lv] === "ok" ? "" : "· " + LEVEL_TEXT[lv]}`;
+      tc.textContent = fmtTemp(s.temps?.[i], lv);
       tc.className = `temp-cell tval ${lv || ""}`;
       const v = s.volts?.[i];
       card.querySelector(".vval").textContent = v == null ? "—" : `${v.toFixed(1)} V`;

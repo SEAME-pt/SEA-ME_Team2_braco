@@ -1,5 +1,6 @@
 // Arm control page: STOP, Park / Zero, shared speed, per-joint controls, gripper, LED, rest mode,
-// and the arm's camera beside them.
+// and beside them the arm's camera and the servo temperatures, as a chart: what heats up during a
+// move shows. On a narrow screen the chart is far below, so a strip on top has the values too.
 //
 // Only the operator (the tab holding the control lease) can move the arm; STOP works for
 // everybody. While the joystick or zero/park has the arm (arm_driver's control owner),
@@ -18,8 +19,9 @@
 
 import { mountActivity } from "../activity.js";
 import { mountCamera } from "../camera.js";
+import { mountChart } from "../chart.js";
 import {
-  esc, fmt, freeJoints, holderName, isOperator, live, on, OWNER_NAMES, outsideOwner, post, shareUi, takeControl,
+  esc, fmt, fmtTemp, freeJoints, holderName, isOperator, live, on, OWNER_NAMES, outsideOwner, post, shareUi, takeControl,
 } from "../util.js";
 import { JOINT_LIMITS, JOINTS, JOINT_NAMES } from "../specs.js";
 
@@ -48,6 +50,9 @@ function controlHTML() {
         <label class="arm-switch"><input type="checkbox" id="c-arm"> <span>enable motion</span></label>
       </h2>
       <div class="lease-banner" id="c-lease"></div>
+      <div class="ctl-temps" title="servo temperatures">
+        ${JOINTS.map((j, i) => `<div style="--jc:var(${JC[i]})"><b>${j}</b><span class="temp-cell">—</span></div>`).join("")}
+      </div>
       <div class="rest-banner" id="c-rest" hidden>
         <div><b>☾ Arm resting</b><span class="muted small">Motion is refused (rest mode). Wake up leaves rest mode and powers the servos; the arm stays where it is.</span></div>
         <button id="c-wake">☀ Wake up</button>
@@ -112,10 +117,16 @@ export function render(root) {
     </div>
     <div class="ctl-layout">
       ${controlHTML()}
-      <section class="card camera-card">
-        <h2>Camera <span class="muted small" style="text-transform:none;letter-spacing:0">what the arm sees</span></h2>
-        <div id="c-camera"></div>
-      </section>
+      <div class="ctl-side">
+        <section class="card camera-card">
+          <h2>Camera <span class="muted small" style="text-transform:none;letter-spacing:0">what the arm sees</span></h2>
+          <div id="c-camera"></div>
+        </section>
+        <section class="card">
+          <h2>Temperatures <span class="muted small" style="text-transform:none;letter-spacing:0">▲ ▼ change in the window</span></h2>
+          <div id="c-temps"></div>
+        </section>
+      </div>
     </div>
     <section class="card">
       <h2>Activity <span class="muted small" style="text-transform:none;letter-spacing:0">everybody's commands, live</span></h2>
@@ -129,6 +140,7 @@ export function render(root) {
   const speedEl = $("#c-speed");
   const stepEl = $("#c-step");
   const rows = [...root.querySelectorAll(".ctl-row")];
+  const tempCells = [...root.querySelectorAll(".ctl-temps .temp-cell")];
   const lastSent = rows.map(() => 0);
   const dragging = rows.map(() => false);
   let connected = false;
@@ -370,6 +382,7 @@ export function render(root) {
   offs.push(on("speed", applySpeed));
   offs.push(mountActivity($("#a-activity"), 40));
   offs.push(mountCamera($("#c-camera")));
+  offs.push(mountChart($("#c-temps"), { only: "temps", windowS: 300 }));
 
   updateEnabled();
 
@@ -410,6 +423,11 @@ export function render(root) {
       owner = s.control_owner ?? null;
       drawLease();
     }
+    tempCells.forEach((cell, i) => {
+      const level = s.temp_levels?.[i];
+      cell.textContent = fmtTemp(s.temps?.[i], level);
+      cell.className = `temp-cell ${level || ""}`;
+    });
     rows.forEach((row, i) => {
       const a = s.angles?.[i];
       const mirrored = remote?.state?.drag?.j === i;

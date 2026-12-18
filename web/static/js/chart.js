@@ -4,8 +4,9 @@
 // switching views does not empty it. The chart has one panel per metric (never two
 // scales on one axis): a single metric big, or all three stacked on one shared time axis
 // so a move, a temperature rise and a voltage sag can be read at the same instant.
+// The Control page mounts it small, with one metric: there each joint also says how much it changed.
 
-import { esc, fmt, on } from "./util.js";
+import { esc, fmt, live, on } from "./util.js";
 import { JOINTS, JOINT_NAMES, TEMP_HOT_C, TEMP_WARM_C } from "./specs.js";
 
 const JC = ["--j1", "--j2", "--j3", "--j4", "--j5", "--j6"];
@@ -46,7 +47,7 @@ function niceStep(span, target) {
 }
 
 function timeLabel(ago) {
-  if (ago <= 0) return "now";
+  if (ago < 0.5) return "now";
   return ago >= 120 ? `−${Math.round(ago / 60)} min` : `−${Math.round(ago)} s`;
 }
 
@@ -60,14 +61,23 @@ function lowerBound(arr, x) {
   return lo;
 }
 
+// How much a value changed since the start of the window
+function change(first, now, cfg) {
+  if (now == null) return "";
+  const d = Number((now - first).toFixed(cfg.digits));
+  return d === 0 ? "steady" : `${d > 0 ? "▲ +" : "▼ −"}${Math.abs(d)}${cfg.unit}`;
+}
+
 // ---- The chart ------------------------------------------------------------------
 
-export function mountChart(root) {
+// only: the one metric of a small chart, without the metric tabs, the pause and the help text
+export function mountChart(root, { only = null, windowS = 60 } = {}) {
   const state = {
-    mode: "angles", windowS: 60, paused: false, pausedAt: 0,
+    mode: only || "angles", windowS, paused: false, pausedAt: 0,
     hidden: new Set(), hover: null,   // hover: x in CSS px inside the plot, or null
   };
 
+  root.classList.toggle("hc-small", !!only);
   root.innerHTML = `
     <div class="hc-bar">
       <div class="tabs" data-role="mode">${MODES.map(([k, l]) => `<button data-k="${k}">${l}</button>`).join("")}</div>
@@ -215,7 +225,7 @@ export function mountChart(root) {
     // time axis under the last panel
     const last = panels[panels.length - 1];
     ctx.fillStyle = col("--muted"); ctx.textBaseline = "top";
-    const tstep = niceStep(state.windowS, 6);
+    const tstep = only ? state.windowS / 5 : niceStep(state.windowS, 6);   // small: room for 6 labels
     for (let a = 0; a <= state.windowS; a += tstep) {
       const x = last.x + last.w - (a / state.windowS) * last.w;
       ctx.textAlign = a === 0 ? "right" : a >= state.windowS - tstep / 2 ? "left" : "center";
@@ -275,7 +285,7 @@ export function mountChart(root) {
       const cells = JOINTS.map((name, j) => {
         if (state.hidden.has(j)) return "";
         const v = s[cfg.key]?.[j];
-        return `<div class="hc-row"><i style="background:var(${JC[j]})"></i><span>${name}</span><b>${v == null ? "—" : fmt(Number(v).toFixed(cfg.digits)) + cfg.unit}</b></div>`;
+        return `<div class="hc-row"><i style="background:var(${JC[j]})"></i><span>${name}</span><b>${v == null ? "—" : fmt(v, cfg.digits) + cfg.unit}</b></div>`;
       }).join("");
       return `<div class="hc-group"><div class="hc-gtitle">${cfg.title}</div>${cells}</div>`;
     }).join("");
@@ -304,17 +314,20 @@ export function mountChart(root) {
     const latest = samples[samples.length - 1];
     legend.innerHTML = JOINTS.map((name, j) => {
       let lo = Infinity, hi = -Infinity;
+      let first = null;
       for (const s of visible(metric, start, end).points) {
         const v = s[cfg.key]?.[j];
         if (v == null) continue;
+        first ??= v;
         if (v < lo) lo = v;
         if (v > hi) hi = v;
       }
       const now = latest?.[cfg.key]?.[j];
-      const f = (v) => fmt(Number(v).toFixed(cfg.digits));
+      const f = (v) => fmt(v, cfg.digits);
+      const level = metric === "temps" ? live.telemetry?.temp_levels?.[j] || "" : "";
       return `<button class="hc-chip${state.hidden.has(j) ? " off" : ""}" data-j="${j}" style="--jc:var(${JC[j]})" title="${esc(JOINT_NAMES[j])}: click to hide/show, double click to show only this joint">
-        <i></i><b>${name}</b><span class="mono">${now == null ? "—" : f(now) + cfg.unit}</span>
-        <small class="mono muted">${Number.isFinite(lo) ? `${f(lo)} … ${f(hi)}` : ""}</small></button>`;
+        <i></i><b>${name}</b><span class="mono temp-cell ${level}">${now == null ? "—" : f(now) + cfg.unit}</span>
+        <small class="mono muted">${!Number.isFinite(lo) ? "" : only ? change(first, now, cfg) : `${f(lo)} … ${f(hi)}`}</small></button>`;
     }).join("");
     $(".hc-note").textContent =
       `Each chip: current value and the min … max of the ${metric === "angles" ? "angle" : cfg.title.toLowerCase()} in the window. ` +
@@ -329,7 +342,7 @@ export function mountChart(root) {
     const pause = $('[data-role="pause"]');
     pause.textContent = state.paused ? "▶ Resume" : "❚❚ Pause";
     pause.classList.toggle("active", state.paused);
-    canvas.style.height = state.mode === "all" ? "560px" : "340px";
+    canvas.style.height = only ? "200px" : state.mode === "all" ? "560px" : "340px";
     schedule(true);
   }
   $('[data-role="mode"]').addEventListener("click", (e) => { if (e.target.dataset.k) { state.mode = e.target.dataset.k; sync(); } });

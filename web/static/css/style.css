@@ -328,6 +328,8 @@ tr:last-child td { border-bottom: none; }
 .ctl-speed { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .ctl-speed input[type="range"] { width: 130px; }
 .ctl-speed select { padding: 3px 6px; }
+.ctl-temps { display: none; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; font-size: 12px; }
+.ctl-temps div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; padding: 5px 10px; background: var(--surface-2); border-radius: 8px; border-left: 4px solid var(--jc); }
 .ctl-rows { display: grid; gap: 8px; }
 .ctl-row { display: grid; grid-template-columns: 130px 34px minmax(120px, 1fr) 34px 78px 44px 92px 78px; align-items: center; gap: 8px; padding: 6px 10px; background: var(--surface-2); border-radius: 8px; border-left: 4px solid var(--jc); }
 .ctl-name { display: flex; flex-direction: column; line-height: 1.2; }
@@ -341,6 +343,7 @@ tr:last-child td { border-bottom: none; }
 @media (max-width: 760px) {
   .ctl-row { grid-template-columns: 34px 1fr 34px 70px 40px; }
   .ctl-row .free { grid-row: 1; grid-column: 4 / -1; }
+  .ctl-temps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ctl-name { grid-column: 1 / 4; flex-direction: row; gap: 8px; align-items: baseline; }
   .ctl-now { display: none; }
 }
@@ -348,7 +351,7 @@ tr:last-child td { border-bottom: none; }
 .rest-banner[hidden] { display: none; }
 .rest-banner div { display: flex; flex-direction: column; gap: 2px; }
 .rest-banner button { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 700; padding: 10px 22px; }
-.ctl.is-resting > :not(h2):not(.rest-banner):not(.lease-banner) { display: none; }
+.ctl.is-resting > :not(h2):not(.rest-banner):not(.lease-banner):not(.ctl-temps) { display: none; }
 .ctl.is-resting .arm-switch { display: none; }
 .ctl.is-resting .rest-banner { margin-bottom: 0; }
 /* STOP latched (ADR-0005): only the banner and its release; nobody holds the control meanwhile */
@@ -358,7 +361,7 @@ tr:last-child td { border-bottom: none; }
 .stop-banner b { color: var(--hot); }
 .stop-banner button { background: var(--hot); color: #fff; border-color: var(--hot); font-weight: 700; padding: 10px 22px; }
 .stop-banner button[hidden] { display: none; }
-.ctl.is-stopped > :not(h2):not(.stop-banner):not(.ctl-top):not(#a-stop-msg):not(#a-error) { display: none; }
+.ctl.is-stopped > :not(h2):not(.stop-banner):not(.ctl-temps):not(.ctl-top):not(#a-stop-msg):not(#a-error) { display: none; }
 .ctl.is-stopped .ctl-top > :not(#a-stop) { display: none; }   /* a second STOP restarts the hold */
 .ctl.is-stopped .arm-switch { display: none; }
 
@@ -491,10 +494,13 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 .hc-chip small { grid-column: 1 / -1; grid-row: 2; font-size: 11px; }
 .hc-chip.off { opacity: .4; text-decoration: line-through; }
 .hc-note { margin: 8px 0 0; }
+.hc-small [data-role="mode"], .hc-small .hc-pause, .hc-small .hc-note { display: none; }
+.hc-small .hc-legend { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* ---- Camera --------------------------------------------------------------- */
 .ctl-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 420px); gap: 16px; align-items: start; margin-bottom: 16px; }
 .ctl-layout > .ctl { margin-bottom: 0 !important; }
+.ctl-side { display: grid; gap: 16px; min-width: 0; }
 .camera { position: relative; aspect-ratio: 4 / 3; background: #000; border-radius: 8px; overflow: hidden; }
 .camera img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .camera .camera-off { position: absolute; inset: 0; display: grid; place-items: center; background: var(--surface-2); font-size: 13px; }
@@ -505,6 +511,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 .camera:fullscreen { aspect-ratio: auto; border-radius: 0; }
 @media (max-width: 1100px) {
   .ctl-layout { grid-template-columns: 1fr; }
+  .ctl-temps { display: grid; }
 }
 /* ---- Pick & place ------------------------------------------------------------ */
 .pp-layout {

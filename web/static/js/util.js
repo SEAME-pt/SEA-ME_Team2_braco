@@ -27,6 +27,11 @@ export function freeJoints(released) {
   return free.length === 6 ? "all joints" : free.join(", ");
 }
 
+const TEMP_NOTE = { warm: " · warm", hot: " · HOT" };
+export function fmtTemp(celsius, level) {
+  return celsius == null ? "—" : `${celsius}°C${TEMP_NOTE[level] || ""}`;
+}
+
 export function fmtDate(iso, opts = { day: "2-digit", month: "short", year: "numeric" }) {
   return iso ? new Date(iso).toLocaleDateString("en-GB", opts) : "—";
 }
