@@ -1,9 +1,9 @@
-# mk/arm.mk - the real arm, through the running `real` container (Jetson): zero park release rest resume temps bench fault.
+# mk/arm.mk - the real arm, through the running `real` container (Jetson): zero park release lock rest resume temps bench fault.
 #
 # These run inside the system container (ROS sourced, workspace mounted), so nothing has to be stopped and the
 # serial port keeps its single owner, arm_driver.
 
-.PHONY: zero park release rest resume temps bench fault _system_up
+.PHONY: zero park release lock rest resume temps bench fault _system_up
 
 ##@ Arm (Jetson, with the system up)
 
@@ -22,11 +22,15 @@ else
 RELEASE_ASK  = Joint $(J) goes loose and what it carries falls. Is someone holding it?
 RELEASE_CALL = /arm/release_joint braco_interfaces/srv/ReleaseJoint "{joint: $(J), release: true}"
 endif
-release: _jetson _system_up ## Free the joints to move them by hand, without parking: all, or one with J=4. Asks first: hold the arm (make zero locks them again and moves)
+release: _jetson _system_up ## Free the joints to move them by hand, without parking: all, or one with J=4. Asks first: hold the arm (make lock holds it again)
 	@case '$(origin J):$(J)' in undefined:|*:[1-6]) ;; *) echo "release: J is one joint, 1 to 6 (got '$(J)')" >&2; exit 1 ;; esac
 	$(call confirm,$(RELEASE_ASK))
 	@out=$$($(SYS_EXEC) ros2 service call $(RELEASE_CALL)); echo "$$out"; \
 	  case "$$out" in *success=True*) ;; *) echo "release: refused, the reason is above" >&2; exit 1 ;; esac
+
+lock: _jetson _system_up ## Lock every joint where it is now, after make release; nothing moves
+	@out=$$($(SYS_EXEC) ros2 service call /arm/power_on std_srvs/srv/Trigger); echo "$$out"; \
+	  case "$$out" in *success=True*) ;; *) echo "lock: refused, keep holding the arm; the reason is above" >&2; exit 1 ;; esac
 
 rest: _jetson _system_up ## Rest mode on: motion refused, temperatures keep being published
 	$(SYS_EXEC) ros2 service call /arm/set_read_only std_srvs/srv/SetBool "{data: true}"

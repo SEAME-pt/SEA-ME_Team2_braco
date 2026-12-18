@@ -55,8 +55,8 @@ from the Pi"): a client the Jetson does not hear could not stop the arm, so it n
 clock. The latch frees the control, so it fires once; when the cable is back the heartbeats update the time by
 themselves, and a person releases the latch as after any STOP. Tested by the `Heartbeat*` and `NoHeartbeat*` cases of
 `test/test_arm_driver.cpp`.
-`power_on`, `set_gripper` and `release_servos` carry no source: clients call them only while they own the
-control. The rule is `ControlLease` (`include/braco_driver/control.hpp`), tested by `test/test_control.cpp`.
+`power_on`, `set_gripper`, `release_servos` and `release_joint` carry no source: clients call them only while they
+own the control. The rule is `ControlLease` (`include/braco_driver/control.hpp`), tested by `test/test_control.cpp`.
 
 ```bash
 ros2 topic echo /arm/control_owner
@@ -65,7 +65,8 @@ ros2 service call /arm/take_control braco_interfaces/srv/TakeControl "{source: s
 ```
 
 **Released joints:** `/arm/release_servos` frees every joint and `/arm/release_joint` one, while the others hold. Hold
-the arm first: a free joint drops under gravity.
+the arm first: a free joint drops under gravity. How to do it safely:
+[safety.md §6.4](../../../docs/guides/safety.md#64-moving-the-arm-by-hand).
 
 | | Rule |
 |---|---|
@@ -80,6 +81,7 @@ motion starts from the measured pose: the joints lock where they are, and nothin
 
 ```bash
 make release J=4   # on the Jetson: one joint; without J, all six. Asks first, and fails if the driver refuses
+make lock          # lock every joint where it is
 ros2 service call /arm/release_joint braco_interfaces/srv/ReleaseJoint "{joint: 4, release: false}"   # lock it again
 ros2 topic echo --once /arm/released_joints
 ```

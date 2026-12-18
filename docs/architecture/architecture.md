@@ -100,7 +100,7 @@ An inactive `arm_driver` refuses all motion before gate 2 (lifecycle, [§5](#5-c
 | `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage`, ≤ 15 fps, frame `camera_optical_frame` | `camera` (sim: Gazebo's wrist camera, `ros_gz_image`) | page |
 | `/camera/camera_info` | `sensor_msgs/CameraInfo`, same header as each image; measured intrinsics ([camera.yaml](../../ros2_ws/src/braco_camera/config/camera.yaml)) | `camera` (sim: Gazebo, `ros_gz_bridge`) | vision (planned) |
 | `/arm/take_control` | `braco_interfaces/TakeControl` | `arm_driver` | teleop, page, zero/park, `move_to_pose` (`real:=true`) |
-| `/arm/power_on` | `std_srvs/Trigger` | `arm_driver` (sim: `sim_servos`) | teleop, page, zero/park |
+| `/arm/power_on` | `std_srvs/Trigger` | `arm_driver` (sim: `sim_servos`) | teleop, page, zero/park, `make lock` |
 | `/arm/release_servos` | `std_srvs/Trigger` | `arm_driver` (sim: `sim_servos`) | page, zero/park, `make release` |
 | `/arm/release_joint` | `braco_interfaces/ReleaseJoint`: free one joint or lock it again | `arm_driver` (sim: `sim_servos`) | page, `make release J=4` |
 | `/arm/release_stop` | `std_srvs/Trigger` | `arm_driver` | page, `make resume` |
