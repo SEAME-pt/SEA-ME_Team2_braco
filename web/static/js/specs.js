@@ -35,6 +35,8 @@ export const COMMANDS = [
   { code: "0x11", name: "POWER_OFF", py: "mc.power_off()", cpp: "powerOff()", desc: "Powers the servos off", write: true },
   { code: "0x12", name: "IS_POWER_ON", py: "mc.is_power_on()", cpp: "isPowerOn()", desc: "Servos powered?" },
   { code: "0x13", name: "RELEASE_ALL_SERVOS", py: "mc.release_all_servos()", cpp: "releaseAllServos()", desc: "Releases the joints so they move by hand", write: true },
+  { code: "0x56", name: "RELEASE_SERVO", py: "mc.release_servo(j)", cpp: "releaseServo(j)", desc: "Releases one joint, the others hold", write: true },
+  { code: "0x57", name: "FOCUS_SERVO", py: "mc.focus_servo(j)", cpp: "focusServo(j)", desc: "Locks one joint again", write: true },
   { code: "0x20", name: "GET_ANGLES", py: "mc.get_angles()", cpp: "getAngles()", desc: "Reads the 6 angles (degrees)" },
   { code: "0x21", name: "SEND_ANGLE", py: "mc.send_angle(j, a, s)", cpp: "sendAngle(j, a, s)", desc: "Moves one joint (clamped to the joint limits)", write: true },
   { code: "0x22", name: "SEND_ANGLES", py: "mc.send_angles([…], s)", cpp: "sendAngles(a, s)", desc: "Moves all 6 joints", write: true },
