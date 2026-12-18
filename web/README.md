@@ -27,7 +27,8 @@ is in sync**: who is online, who controls the arm, what each person did, and the
   by hand, without parking. The page asks first: hold the arm, what the joint carries falls. `arm_driver` refuses it
   during a STOP, while the arm moves or while `mission` has the control. Everybody sees which joints are free, and
   nothing moves the arm until *Lock* or *Lock all* holds them where they are
-  ([the driver's rules](../ros2_ws/src/braco_driver/README.md#arm_driver)). Not in Gazebo.
+  ([the driver's rules](../ros2_ws/src/braco_driver/README.md#arm_driver)). In Gazebo only the state is simulated:
+  [nothing falls](../ros2_ws/src/braco_simulation/README.md#releasing-joints).
 - **The page is one client among others.** On the real arm, taking control also asks `arm_driver` for the arm
   ([ADR-0002](../docs/decisions/ADR-0002-unique-control.md)): while another client (the **joystick**, `make zero` / `make park`
   or `mission`) has it, or a STOP is latched, *Take control* is refused (409) and the page shows who is in control. While the page has it, the
