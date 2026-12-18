@@ -28,7 +28,7 @@ Safety rules for the arm, its gripper and its camera.
 - **If the arm is not in park position, put the arm straight up (all joints ≈ 0°) before you turn on the motors.**
   - If the arm is bent, its weight pulls hard on J2 and J3: it jumps, can break the gears and can hit the camera or
     gripper.
-- **Never move a joint by hand while the motors are on.** Turn them off first (section 6.3).
+- **Never move a joint by hand while its motor is on.** Release it first (section 6.4).
 
 ## 4. Gripper, camera and weight
 
@@ -100,6 +100,31 @@ Safety rules for the arm, its gripper and its camera.
   time.sleep(0.5)          # needed: wait for the port
   mc.release_all_servos()
   ```
+
+### 6.4 Moving the arm by hand
+
+With the system running, the joints can be released where they are, without parking. **A released joint falls with
+everything it carries:** J2 and J3 hold most of the arm.
+
+| To release | On the Jetson | Web page (Control, by who is in control) |
+|---|---|---|
+| One joint, the others hold | `make release J=4` | **Release** on the joint |
+| All six | `make release` | **Release all** |
+
+1. **Two people for J2, J3 or all joints:** one holds the arm with both hands, the other gives the command.
+2. Hold the arm, then answer the question. The joint is loose at once.
+3. Move it slowly, inside its limits, and keep holding it.
+4. **Lock it before you let go:** `make lock` on the Jetson, or **Lock** / **Lock all** on the page. Each joint locks
+   where it is, and nothing moves.
+
+- **Refused** while a STOP is latched, while the arm moves or while `mission` is in control.
+- **While a joint is free,** motion is ignored and the joystick and the mission cannot take control.
+- **It can lock in your hands:** a STOP, from anyone, locks every joint. Let go; do not force it.
+- **It can move with you holding it.** These lock every joint and then move the arm:
+  - a motor at 65 °C: the arm parks by itself ([overheating.md](overheating.md));
+  - `make zero`, `make park`, `make down` or `make restart` from anyone: tell the others before you release.
+- **After `arm_driver` restarts** it does not know that a joint is loose and shows it as locked. Hold the arm and run
+  `make lock`.
 
 ## 7. Hot motors
 

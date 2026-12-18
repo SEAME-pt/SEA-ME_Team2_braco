@@ -24,7 +24,8 @@ is in sync**: who is online, who controls the arm, what each person did, and the
   It latches ([ADR-0005](../docs/decisions/ADR-0005-stop-latch.md)): the page shows a banner, motion is refused,
   and anyone can **Release STOP** from 3 s after it. The release does not move the arm.
 - **Releasing joints** (operator only): *Release* on a joint, or *Release all*, frees them where they are to move the arm
-  by hand, without parking. The page asks first: hold the arm, what the joint carries falls. `arm_driver` refuses it
+  by hand, without parking. The page asks first: hold the arm, what the joint carries falls
+  ([safety.md §6.4](../docs/guides/safety.md#64-moving-the-arm-by-hand)). `arm_driver` refuses it
   during a STOP, while the arm moves or while `mission` has the control. Everybody sees which joints are free, and
   nothing moves the arm until *Lock* or *Lock all* holds them where they are
   ([the driver's rules](../ros2_ws/src/braco_driver/README.md#arm_driver)). In Gazebo only the state is simulated:

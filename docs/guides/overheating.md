@@ -11,6 +11,7 @@
 
 - **A single hot reading** shows its value at the warm level and does nothing: the temperature reply has no checksum, so one reading can be a corrupted byte ([ADR-0003](../decisions/ADR-0003-rest-per-temp.md)).
 - **Rest mode:** the arm does not move, but it keeps reading the temperatures, so you can watch it cool down.
+- **Holding a released joint?** The park locks every joint and moves the arm: let go ([safety.md §6.4](safety.md#64-moving-the-arm-by-hand)).
 - **The arm never leaves rest by itself:** you decide when it is cool (step 3).
 
 ## 2. Before you start
@@ -44,7 +45,7 @@
 |---|---|
 | The joystick or the web page does nothing | The arm is in rest: run `make zero` |
 | A joint is still at 55 °C or more | Keep waiting, do not run `make zero` yet |
-| The arm is loose after `make resume`, and the joystick or a mission is refused | `make resume` does not turn the motors on: use `make zero` |
+| The arm is loose after `make resume`, and the joystick or a mission is refused | `make resume` does not turn the motors on: use `make zero`, or `make lock` to hold it where it is |
 | It parks again soon after `make zero` | It was not cool enough: back to step 2, and wait longer |
 | Hot during a STOP: it does not park, the motors stay on | A STOP blocks the park ([ADR-0005](../decisions/ADR-0005-stop-latch.md)): `make resume`, then `make park` |
 | Hot while `arm_driver` is inactive: it does not park, only rest mode | An inactive driver refuses motion ([safety.md §6.2](safety.md#62-stopping-from-software)): `ros2 lifecycle set /arm_driver activate`, `make resume`, then `make park` |
