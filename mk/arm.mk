@@ -1,9 +1,9 @@
-# mk/arm.mk - the real arm, through the running `real` container (Jetson): zero park rest resume temps bench fault.
+# mk/arm.mk - the real arm, through the running `real` container (Jetson): zero park release rest resume temps bench fault.
 #
 # These run inside the system container (ROS sourced, workspace mounted), so nothing has to be stopped and the
 # serial port keeps its single owner, arm_driver.
 
-.PHONY: zero park rest resume temps bench fault _system_up
+.PHONY: zero park release rest resume temps bench fault _system_up
 
 ##@ Arm (Jetson, with the system up)
 
@@ -12,6 +12,21 @@ zero: _jetson _system_up ## Leave rest mode and move the arm to the zero pose
 
 park: _jetson _system_up ## Fold the arm, release the joints and enter rest mode (temperatures keep being read)
 	$(SYS_EXEC) ros2 run braco_bringup park
+
+# Nothing moves and rest mode stays off: the arm is held by hand. J given but empty (`make release J=`) is an error, not
+# "all": it would drop the whole arm. `ros2 service call` ends with 0 on a refusal too, so the answer is read.
+ifeq ($(origin J),undefined)
+RELEASE_ASK  = All six joints go loose and the arm falls. Is someone holding it?
+RELEASE_CALL = /arm/release_servos std_srvs/srv/Trigger
+else
+RELEASE_ASK  = Joint $(J) goes loose and what it carries falls. Is someone holding it?
+RELEASE_CALL = /arm/release_joint braco_interfaces/srv/ReleaseJoint "{joint: $(J), release: true}"
+endif
+release: _jetson _system_up ## Free the joints to move them by hand, without parking: all, or one with J=4. Asks first: hold the arm (make zero locks them again and moves)
+	@case '$(origin J):$(J)' in undefined:|*:[1-6]) ;; *) echo "release: J is one joint, 1 to 6 (got '$(J)')" >&2; exit 1 ;; esac
+	$(call confirm,$(RELEASE_ASK))
+	@out=$$($(SYS_EXEC) ros2 service call $(RELEASE_CALL)); echo "$$out"; \
+	  case "$$out" in *success=True*) ;; *) echo "release: refused, the reason is above" >&2; exit 1 ;; esac
 
 rest: _jetson _system_up ## Rest mode on: motion refused, temperatures keep being published
 	$(SYS_EXEC) ros2 service call /arm/set_read_only std_srvs/srv/SetBool "{data: true}"

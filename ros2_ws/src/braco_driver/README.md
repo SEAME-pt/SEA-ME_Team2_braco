@@ -69,7 +69,8 @@ motion starts from the measured pose: the joints lock where they are, and nothin
 `/arm/released_joints` is what the driver was asked, not a reading: it starts all `false`, also if the arm was left free.
 
 ```bash
-ros2 service call /arm/release_joint braco_interfaces/srv/ReleaseJoint "{joint: 4, release: true}"
+make release J=4   # on the Jetson: one joint; without J, all six. Asks first, and fails if the driver refuses
+ros2 service call /arm/release_joint braco_interfaces/srv/ReleaseJoint "{joint: 4, release: false}"   # lock it again
 ros2 topic echo --once /arm/released_joints
 ```
 
