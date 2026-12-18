@@ -23,6 +23,7 @@ the bench's tables) and runs the same controllers as the real arm.
 | `scripts/park.py` | The park pose |
 | `scripts/sim_to_real.py` | Compares the model with the real arm: `directions`, `fk`, `velocity` |
 | `scripts/braco_arm.py` | The helper the scripts above use (Gazebo, then `--real` on the arm) |
+| `scripts/sim_servos.py` | `arm_driver`'s release and lock of the joints, for the web page ([what is simulated](#releasing-joints)). Started by the launch |
 | `scripts/gz_track_arm.sh` | Makes the Gazebo window keep looking at the arm |
 
 ## How it fits
@@ -33,6 +34,7 @@ the bench's tables) and runs the same controllers as the real arm.
 | The controllers (`arm_controller`, `joint_state_broadcaster`, `gripper_action_controller`) | `braco_description/config/controllers.yaml` (the gripper one is simulation only) |
 | The hardware plugin | `GazeboSimSystem` (on the real arm: `braco_hardware`) |
 | `/joint_states` | `joint_state_broadcaster` (on the real arm: `arm_driver`) |
+| `/arm/release_joint`, `/arm/release_servos`, `/arm/power_on`, `/arm/released_joints` | `sim_servos.py` (on the real arm: `arm_driver`) |
 | `/camera/image_raw/compressed` | The wrist camera sensor, through `ros_gz_image` (on the real arm: `camera`) |
 
 It runs on **your ROS domain** (`PC_ROS_DOMAIN_ID` in `docker/.env`, one per teammate, 20–29:
@@ -85,6 +87,22 @@ A second Gazebo by hand (to work on the model), on its own domain so it does not
 ```bash
 export ROS_DOMAIN_ID=78     # not 22 (the real arm), not 20-29 (the teammates' sim containers)
 ros2 launch braco_simulation gazebo.launch.py      # gui:=false: no window
+```
+
+## Releasing joints
+
+The page's release buttons work here too, to try them without the arm. Only the state is simulated:
+
+| | Gazebo | Real arm |
+|---|---|---|
+| A free joint | Stays where it is: it does not fall and nobody can push it | Falls, moves by hand |
+| Release while the arm moves | Refused | Refused |
+| Motion while a joint is free | Refused by the page only: MoveIt and the scripts still move the arm | Refused by `arm_driver` |
+| STOP | No latch. The page's STOP locks the joints | Latches, locks the joints |
+
+```bash
+ros2 service call /arm/release_joint braco_interfaces/srv/ReleaseJoint "{joint: 4, release: true}"
+ros2 topic echo --once /arm/released_joints
 ```
 
 ## The lab bench

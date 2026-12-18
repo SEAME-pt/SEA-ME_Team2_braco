@@ -22,7 +22,8 @@ and the wrist camera), bridges /clock and the camera
 controllers of config/controllers.yaml (the same set planned for the real arm):
 joint_state_broadcaster, then arm_controller, once the model is in, then
 gripper_action_controller (simulation only: the model is built with gripper_actuated:=true, the
-real arm keeps its fingers fixed).
+real arm keeps its fingers fixed). sim_servos.py serves arm_driver's release and lock of the
+joints, as a state only, for the web page.
 
 The model's `world` frame is the table surface under the arm, and the world file has its origin
 there too, so the model spawns at (0, 0, 0). Where the arm stands on the bench lives only in
@@ -153,6 +154,8 @@ def generate_launch_description():
         # /compressed variant, the topic the real camera publishes (and the web page reads)
         Node(package='ros_gz_image', executable='image_bridge', output='screen',
              arguments=['/camera/image_raw']),
+        # arm_driver's /arm/release_joint and the like: which joints are free, for the web page
+        Node(package='braco_simulation', executable='sim_servos.py', output='screen'),
         spawn,
         # The window starts tracking the arm (gui:=true only)
         Node(package='braco_simulation', executable='gz_track_arm.sh', output='screen',

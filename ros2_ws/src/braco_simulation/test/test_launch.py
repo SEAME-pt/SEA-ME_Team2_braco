@@ -116,11 +116,12 @@ def test_gazebo_refuses_a_second_controller_manager(gazebo, gazebo_ld, monkeypat
 
 
 def test_gazebo_simulation_nodes(simulation):
-    """Start the model, the bridges, the spawner and the window tracking (gui only)."""
+    """Start the model, the bridges, the servos, the spawner and the window tracking (gui only)."""
     # One resource path: braco_description's meshes (the tables come with the model)
     assert len(of_type(simulation, AppendEnvironmentVariable)) == 1
     assert executables(simulation) == [
-        'robot_state_publisher', 'parameter_bridge', 'image_bridge', 'create', 'gz_track_arm.sh']
+        'robot_state_publisher', 'parameter_bridge', 'image_bridge', 'sim_servos.py', 'create',
+        'gz_track_arm.sh']
     track = of_type(simulation, Node)[-1]
     assert track.condition.evaluate(configured(gui='true'))
     assert not track.condition.evaluate(configured(gui='false'))

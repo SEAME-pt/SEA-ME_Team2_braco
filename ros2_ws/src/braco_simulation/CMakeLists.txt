@@ -7,7 +7,7 @@ install(DIRECTORY launch config worlds models DESTINATION share/${PROJECT_NAME})
 # Moves in Gazebo, then (--real) on the real arm: ros2 run braco_simulation park.py [--real]
 # The scripts import braco_arm.py from their own folder: install it next to them.
 install(PROGRAMS scripts/move_arm_example.py scripts/move_joint.py scripts/park.py
-  scripts/sim_to_real.py scripts/gz_track_arm.sh
+  scripts/sim_to_real.py scripts/gz_track_arm.sh scripts/sim_servos.py
   DESTINATION lib/${PROJECT_NAME})
 install(FILES scripts/braco_arm.py DESTINATION lib/${PROJECT_NAME})
 
@@ -23,6 +23,8 @@ if(BUILD_TESTING)
   # looks for a /controller_manager
   find_package(ament_cmake_ros REQUIRED)
   ament_add_ros_isolated_pytest_test(test_launch test/test_launch.py)
+  # arm_driver's service names, served by sim_servos.py: on its own domain too
+  ament_add_ros_isolated_pytest_test(test_sim_servos test/test_sim_servos.py)
 endif()
 
 ament_package()
